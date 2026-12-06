@@ -159,21 +159,18 @@ public data class VideoEncoderConfig(
      */
     val encoder: CodecSelection = CodecPreference.AUTO,
     /**
-     * Platform encoder components never to open where the library or the platform chooses one, such as a
-     * faulty encoder found in the field: MediaCodec component names on Android, such as `c2.android.avc.encoder`
-     * or `OMX.qcom.video.encoder.avc`, as plain strings, so a remote-config list can be passed as it is. An entry
-     * matches a component of exactly its name, or, ending in `*`, every component whose name starts with the
-     * rest: `OMX.qcom.*`. On Android 10 and later an entry also matches a component by any of its aliases.
+     * MediaCodec components never to open where the platform would choose the encoder, such as a faulty one found
+     * in the field, as plain strings so that a remote-config list can be passed as it is. An entry matches a
+     * component of exactly its name, `OMX.qcom.video.encoder.avc`, or, ending in `*`, every component whose name
+     * starts with the rest, `OMX.qcom.*`; from Android 10 it also matches a component by its aliases.
      *
-     * On Android, where [encoder] is [CodecPreference.AUTO] or [CodecPreference.REQUIRE_HARDWARE], or a
-     * [NamedCodec] for a `*_mediacodec` encoder without `codec_name`, the MediaCodec encoders for [codec] are
-     * tried in the order `MediaCodecList` lists them, which is the platform's preference, without the excluded
-     * ones; the track's input surface chooses among the same. When every one is excluded the config behaves as
-     * one no encoder takes: [MediaWriter.canEncode] is false and [MediaWriter.addVideoTrack] fails, except that
-     * [CodecPreference.AUTO] moves on to the software encoders. A [NamedCodec] whose `codec_name` names a
-     * component opens that one regardless. The library excludes nothing of its own; the set is the only list.
-     *
-     * Only encoders are affected. Other platforms name no components here, so the set has no effect on them.
+     * Where [encoder] is [CodecPreference.AUTO] or [CodecPreference.REQUIRE_HARDWARE], or a [NamedCodec] for a
+     * `*_mediacodec` encoder without `codec_name`, a non-empty set has the writer walk the components
+     * `MediaCodecList` lists for [codec], in its order, as `createEncoderByType` does, skipping those it excludes and
+     * those whose capabilities do not take the track's format, and open the first that opens; the track's input
+     * surface also skips the excluded ones. With none left or none opening, [CodecPreference.AUTO] goes on to the
+     * software encoders and the others have no encoder. A `codec_name` the caller sets is opened regardless. Empty,
+     * the default, changes nothing. It has no effect off Android.
      */
     val excludedPlatformEncoders: Set<String> = emptySet(),
 ) {

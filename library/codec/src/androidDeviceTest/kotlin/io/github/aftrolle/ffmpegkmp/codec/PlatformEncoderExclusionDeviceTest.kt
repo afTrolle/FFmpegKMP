@@ -23,7 +23,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -31,9 +30,9 @@ import kotlinx.coroutines.runBlocking
 import okio.FileSystem
 
 /**
- * The MediaCodec encoders a config excludes, read back from what the writer encoded. The Android 9 emulator image lists
- * only `c2.android.avc.encoder` for AVC, which encodes every frame black however it is fed, so these tests exclude it
- * there as an app would exclude a faulty encoder, and H.264 then has none.
+ * The MediaCodec encoders a config excludes, read back from what the writer opened and encoded. The Android 9 emulator
+ * image lists only `c2.android.avc.encoder` for AVC, which encodes every frame black however it is fed, so these tests
+ * exclude it there as an app would exclude a faulty encoder, and H.264 then has none.
  */
 class PlatformEncoderExclusionDeviceTest {
     private val directory = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "encoder-exclusion-${Random.nextLong().toULong()}"
@@ -48,14 +47,11 @@ class PlatformEncoderExclusionDeviceTest {
     }
 
     @Test
-    fun theDefaultH264ConfigEncodesThePictureItIsGiven() = runBlocking {
-        val config = VideoEncoderConfig(SIZE, SIZE, FrameRate(30), excludedPlatformEncoders = brokenOnThisImage())
+    fun theFirstComponentNotExcludedEncodesThePictureItIsGiven() = runBlocking {
+        val config = VideoEncoderConfig(SIZE, SIZE, FrameRate(30), excludedPlatformEncoders = brokenOnThisImage() + "no.such.encoder.*")
         println("AVC encoders, in MediaCodecList's order: ${avcEncoders()}")
         if (!MediaWriter.canEncode(config)) {
-            assertTrue(
-                avcEncoders().all { it in config.excludedPlatformEncoders },
-                "Only a device whose AVC encoders are all excluded has none",
-            )
+            assertTrue(avcEncoders().all { it in config.excludedPlatformEncoders }, "Only a device whose AVC encoders are all excluded has none")
             val failure = MediaWriter.open(MediaOutput.File((directory / "none.mp4").toString()), timeout = TIMEOUT).use { writer ->
                 assertFailsWith<MediaWritingException> { writer.addVideoTrack(config) }
             }
@@ -66,30 +62,11 @@ class PlatformEncoderExclusionDeviceTest {
         val output = directory / "colour.mp4"
         timesOutOnTheEmulatorFromAndroid10 {
             val track = encodeColour(output, config)
-            println("${track.encoderName} on ${track.platformEncoderName} encoded the colour")
+            println("${track.encoderName} on ${track.platformEncoderName}, hardware ${track.isHardware}, encoded the colour")
+            assertEquals("h264_mediacodec", track.encoderName)
             val component = assertNotNull(track.platformEncoderName)
-            assertFalse(component in config.excludedPlatformEncoders, component)
+            assertTrue(component in avcEncoders() && component !in config.excludedPlatformEncoders, "$component is listed and not excluded")
             assertThePictureCameBack(output)
-        }
-    }
-
-    @Test
-    fun excludingTheChosenComponentMovesToTheNextOrToNoEncoder() = runBlocking {
-        val config = VideoEncoderConfig(SIZE, SIZE, FrameRate(30), encoder = CodecPreference.REQUIRE_HARDWARE, excludedPlatformEncoders = brokenOnThisImage())
-        if (!MediaWriter.canEncode(config)) return@runBlocking println("Skipped: no platform H.264 encoder (API ${Build.VERSION.SDK_INT})")
-        val listed = avcEncoders()
-        val first = assertNotNull(openedComponent(config))
-        val excluded = config.copy(excludedPlatformEncoders = config.excludedPlatformEncoders + first)
-        if (MediaWriter.canEncode(excluded)) {
-            val next = assertNotNull(openedComponent(excluded))
-            println("Excluding $first moved H.264 to $next; listed: $listed")
-            assertNotEquals(first, next)
-            assertTrue(listed.indexOf(next) > listed.indexOf(first), "$next comes after $first in $listed")
-        } else {
-            println("Excluding $first left H.264 no encoder; listed: $listed")
-            MediaWriter.open(MediaOutput.File((directory / "excluded.mp4").toString()), timeout = TIMEOUT).use { writer ->
-                assertContains(assertFailsWith<MediaWritingException> { writer.addVideoTrack(excluded) }.message.orEmpty(), "excluded")
-            }
         }
     }
 
@@ -109,14 +86,12 @@ class PlatformEncoderExclusionDeviceTest {
         MediaWriter.open(MediaOutput.File((directory / "av1.mp4").toString()), timeout = TIMEOUT).use { writer ->
             val track = writer.addVideoTrack(av1)
             assertEquals("libaom-av1", track.encoderName)
-            assertNull(track.platformEncoderName)
             assertFalse(track.isHardware)
         }
 
-        // A component the caller pins is the caller's choice, excluded or not.
-        val pinned = assertNotNull(avcEncoders().firstOrNull())
-        val named = VideoEncoderConfig(SIZE, SIZE, FrameRate(30), encoder = NamedCodec("h264_mediacodec", mapOf("codec_name" to pinned)), excludedPlatformEncoders = everything)
-        if (MediaWriter.canEncode(named)) assertEquals(pinned, openedComponent(named))
+        val pinned = NamedCodec("h264_mediacodec", mapOf("codec_name" to assertNotNull(avcEncoders().firstOrNull())))
+        val named = VideoEncoderConfig(SIZE, SIZE, FrameRate(30), encoder = pinned)
+        assertEquals(MediaWriter.canEncode(named), MediaWriter.canEncode(named.copy(excludedPlatformEncoders = everything)), "A pinned component ignores the set")
     }
 
     @Test
@@ -132,15 +107,10 @@ class PlatformEncoderExclusionDeviceTest {
         assertNotEquals(surface, other)
     }
 
-    private suspend fun openedComponent(config: VideoEncoderConfig): String? =
-        MediaWriter.open(MediaOutput.File((directory / "probe.mp4").toString()), timeout = TIMEOUT).use { writer ->
-            writer.addVideoTrack(config).platformEncoderName
-        }
-
     private suspend fun surfaceComponent(config: VideoEncoderConfig): String? =
         MediaWriter.open(MediaOutput.File((directory / "surface.mp4").toString()), timeout = TIMEOUT).use { writer ->
             val track = writer.addVideoTrack(config)
-            if (track.openInputSurface()) track.platformEncoderName.also { assertEquals(track.inputSurfaceEncoderName, it) } else null
+            if (track.openInputSurface()) track.inputSurfaceEncoderName else null
         }
 
     private suspend fun encodeColour(output: okio.Path, config: VideoEncoderConfig): VideoTrack =

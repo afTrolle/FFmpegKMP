@@ -457,8 +457,7 @@ an encoder takes it, as for HDR.
   value, and when it does not open; `canEncode` is false for each. `encoderName` is the name.
   `isHardware` is true for the platform codec wrappers `AUTO` tries as hardware, except that a
   MediaCodec encoder reports Android's own answer for its component, the one `codec_name` pins or
-  else the first `MediaCodecList` lists for the type that is not excluded, so `c2.android.avc.encoder`
-  is software;
+  else the one MediaCodec opens by default for the type, so `c2.android.avc.encoder` is software;
   FFmpeg tells no more of VideoToolbox, so VideoToolbox with `require_sw`
   still reports true. A series of tries, varying the encoder and anything else, stays in the app:
 
@@ -479,18 +478,16 @@ an encoder takes it, as for HDR.
 
   On Android 14 a named MediaCodec encoder with no option but `codec_name` takes the input surface
   through that same component; any other named encoder keeps FFmpeg's and takes frames from memory.
-- `excludedPlatformEncoders` keeps faulty platform encoders out wherever the library or the platform
-  picks the component, as an app may learn of one from crash or quality reports and pass a
-  remote-config list straight in. On Android an entry is a MediaCodec component name, matched exactly
-  (`OMX.qcom.video.encoder.avc`) or as a prefix ending in `*` (`OMX.qcom.*`), and also against
-  Android 10's aliases. Under `AUTO` and `REQUIRE_HARDWARE`, and for a named `*_mediacodec` encoder
-  without `codec_name`, the writer tries the codec's encoders in `MediaCodecList`'s order, the
-  platform's preference, without the excluded ones, pinning each with `codec_name`; the input surface
-  picks among the same. With all excluded the config has no encoder: `canEncode` is false and
-  `addVideoTrack` fails, except that `AUTO` goes on to the software encoders. A `codec_name` the caller
-  sets is opened regardless. The library excludes nothing of its own. The
-  component that took a track is `VideoTrack.platformEncoderName`, so a faulty file can be traced to
-  it. Other platforms name no components, and the set has no effect there.
+- `excludedPlatformEncoders` keeps faulty MediaCodec encoders out where the platform would choose
+  one, as a list from remote config. An entry matches a component name exactly
+  (`OMX.qcom.video.encoder.avc`) or as a prefix ending in `*` (`OMX.qcom.*`), and Android 10's
+  aliases too. Under `AUTO` and `REQUIRE_HARDWARE`, and for a named `*_mediacodec` encoder without
+  `codec_name`, a non-empty set walks the components `MediaCodecList` lists, in its order, as
+  `createEncoderByType` does, skipping the excluded ones and those that do not take the format, and
+  opens the first that opens; the input surface skips the excluded ones too. With none left or none
+  opening, `AUTO` goes on to the software encoders and the others have no encoder. Empty, it
+  changes nothing; off Android it has no effect. `VideoTrack.platformEncoderName` names the
+  component a track encodes with, which is what to report and to put in the list.
 
   ```kotlin
   val config = VideoEncoderConfig(1920, 1080, FrameRate(30), excludedPlatformEncoders = remoteConfig.badEncoders.toSet())

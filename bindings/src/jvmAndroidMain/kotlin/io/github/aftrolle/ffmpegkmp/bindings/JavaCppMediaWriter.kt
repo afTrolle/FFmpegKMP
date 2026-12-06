@@ -20,13 +20,10 @@ import org.bytedeco.javacpp.BytePointer
  */
 internal typealias TrackDescriber = (config: NativeVideoEncoderConfig, info: NativeVideoTrackInfo) -> NativeVideoTrackInfo
 
-/** The encoders to open in turn for a track's config, as the platform decides them. */
-internal typealias EncoderPlanner = (config: NativeVideoEncoderConfig) -> EncoderPlan
-
 /**
  * A writer on the JavaCPP bridge; [openEncoder] opens the platform's own encoder for
- * [NativeMediaWriter.openInputSurface], where it has one, [describeTrack] corrects what an
- * added track reports, and [plan] says which encoders a track tries.
+ * [NativeMediaWriter.openInputSurface], where it has one, and [describeTrack] corrects what an
+ * added track reports.
  */
 internal fun createJavaCppMediaWriter(
     output: NativeWriterOutput,
@@ -35,7 +32,6 @@ internal fun createJavaCppMediaWriter(
     timeoutMicros: Long,
     openEncoder: PacketEncoderFactory?,
     describeTrack: TrackDescriber? = null,
-    plan: EncoderPlanner = ::directEncoderPlan,
 ): NativeMediaWriter {
     JavaCppBridgeLoader.load()
     val callbacks = (output as? NativeWriterOutput.Mounted)
@@ -51,26 +47,27 @@ internal fun createJavaCppMediaWriter(
         callbacks?.close()
         throw NativeMediaWriterException("Could not open '$url' for writing (error ${error[0]})", error[0])
     }
-    return GuardedMediaWriter(JavaCppMediaWriterEngine(writer, callbacks, timeoutMicros, openEncoder, describeTrack, plan), url)
+    return GuardedMediaWriter(JavaCppMediaWriterEngine(writer, callbacks, timeoutMicros, openEncoder, describeTrack), url)
 }
 
-/** The first encoder of [plan]'s that opens for [config], opened and closed to find out; null when none would. */
-internal fun javaCppVideoEncoderFor(config: NativeVideoEncoderConfig, plan: EncoderPlanner): NativeVideoTrackInfo? {
+@InternalFFmpegKmpApi
+public actual suspend fun platformVideoEncoderFor(config: NativeVideoEncoderConfig): NativeVideoTrackInfo? {
     JavaCppBridgeLoader.load()
-    return plan(config).attempts.firstNotNullOfOrNull { attempt ->
-        attempt.config.withNative { native ->
-            val info = ffmpegkmp_video_track_info()
-            try {
-                bridge.ffmpegkmp_video_track_info_init(info)
-                val result = bridge.ffmpegkmp_writer_can_encode(native, info)
-                requireNative(result, "check the encoder", ::NativeMediaWriterException)
-                if (result == 0) null else info.toNative(attempt.platformEncoder)
-            } finally {
-                info.close()
-            }
+    return platformEncoderPlan(config).configs.firstNotNullOfOrNull(::encoderFor)
+}
+
+private fun encoderFor(config: NativeVideoEncoderConfig): NativeVideoTrackInfo? =
+    config.withNative { native ->
+        val info = ffmpegkmp_video_track_info()
+        try {
+            bridge.ffmpegkmp_video_track_info_init(info)
+            val result = bridge.ffmpegkmp_writer_can_encode(native, info)
+            requireNative(result, "check the encoder", ::NativeMediaWriterException)
+            if (result == 0) null else info.toNative()
+        } finally {
+            info.close()
         }
     }
-}
 
 private class JavaCppMediaWriterEngine(
     private val writer: ffmpegkmp_writer,
@@ -78,7 +75,6 @@ private class JavaCppMediaWriterEngine(
     private val timeoutMicros: Long,
     private val openEncoder: PacketEncoderFactory?,
     private val describeTrack: TrackDescriber?,
-    private val plan: EncoderPlanner,
 ) : MediaWriterEngineCalls {
     /** Audio from an offset goes through here: JavaCPP passes arrays from their start. */
     private var samples = FloatArray(0)
@@ -87,39 +83,31 @@ private class JavaCppMediaWriterEngine(
     private val encoders = ConcurrentHashMap<Int, PacketTrackEncoder>()
 
     /**
-     * Opens the plan's encoders in turn until one takes the track. A track whose config names its encoder keeps the
-     * one that opened, component pinned and all, for its input surface and description; one the library chooses for
-     * keeps its own config, so that the input surface makes its own choice among the hardware encoders.
+     * Opens the plan's configs in turn until one takes the track, which is described as that config opened it. A config
+     * that names its encoder is kept as it opened, pinned component and all, for the input surface; any other is kept
+     * as the caller gave it.
      */
     override fun addVideoTrack(config: NativeVideoEncoderConfig): NativeAddedVideoTrack {
-        val plan = plan(config)
-        val failures = listOfNotNull(plan.unavailable).toMutableList()
-        var last = NativePlayerError.UNSUPPORTED
-        for (attempt in plan.attempts) {
-            val added = attempt.config.withNative { native ->
-                val info = ffmpegkmp_video_track_info()
-                try {
-                    bridge.ffmpegkmp_video_track_info_init(info)
-                    val index = bridge.ffmpegkmp_writer_add_video_track(writer, native, info)
-                    if (index < 0) {
-                        last = index
-                        val reason = info.error().string.takeIf(String::isNotEmpty)
-                        (attempt.platformEncoder?.let { "$it: ${reason ?: "error $index"}" } ?: reason)?.let(failures::add)
-                        null
-                    } else {
-                        index to info.toNative(attempt.platformEncoder)
-                    }
-                } finally {
-                    info.close()
-                }
-            } ?: if (last in WRITER_FAILURES) break else continue
-            val (index, info) = added
-            val kept = if (config.encoderName != null) attempt.config else config
-            return NativeAddedVideoTrack(index, describeTrack?.invoke(attempt.config, info) ?: info).also { videoTracks[index] = kept to it.info }
+        val plan = platformEncoderPlan(config)
+        plan.configs.singleOrNull()?.takeIf { it === config }?.let { return addVideoTrack(config, it) }
+        return plan.firstThatOpens("add a ${config.width}x${config.height} ${config.codec} ${config.dynamicRange} track") { addVideoTrack(config, it) }
+    }
+
+    private fun addVideoTrack(config: NativeVideoEncoderConfig, attempt: NativeVideoEncoderConfig): NativeAddedVideoTrack = attempt.withNative { native ->
+        val info = ffmpegkmp_video_track_info()
+        try {
+            bridge.ffmpegkmp_video_track_info_init(info)
+            val index = bridge.ffmpegkmp_writer_add_video_track(writer, native, info)
+            requireNative(index, "add a ${config.width}x${config.height} ${config.codec} ${config.dynamicRange} track") { message, code ->
+                val reason = info.error().string.takeIf(String::isNotEmpty)
+                NativeMediaWriterException(reason?.let { "$message: $it" } ?: message, code, reason)
+            }
+            val added = info.toNative()
+            val kept = if (config.encoderName != null) attempt else config
+            NativeAddedVideoTrack(index, describeTrack?.invoke(attempt, added) ?: added).also { videoTracks[index] = kept to it.info }
+        } finally {
+            info.close()
         }
-        val message = "Could not add a ${config.width}x${config.height} ${config.codec} ${config.dynamicRange} track (error $last)"
-        val reason = failures.joinToString("; ").ifEmpty { null }
-        throw NativeMediaWriterException(reason?.let { "$message: $it" } ?: message, last, reason)
     }
 
     override fun addAudioTrack(sampleRate: Int, channels: Int, bitRate: Long): Int {
@@ -242,18 +230,12 @@ private inline fun <T> NativeVideoEncoderConfig.withNative(block: (ffmpegkmp_vid
     }
 }
 
-private fun ffmpegkmp_video_track_info.toNative(platformEncoder: String?): NativeVideoTrackInfo {
+private fun ffmpegkmp_video_track_info.toNative(): NativeVideoTrackInfo {
     val format = input_format()
     return NativeVideoTrackInfo(
         inputFormat = NativeFrameFormat(format.layout(), format.primaries(), format.transfer(), format.matrix(), format.range()),
         hardware = hardware() != 0,
         encoder = encoder().string,
         bitRate = bit_rate(),
-        platformEncoder = platformEncoder,
     )
 }
-
-/** Failures of the writer rather than of an encoder, after which no other encoder is tried: aborted, or past adding tracks. */
-private val WRITER_FAILURES = setOf(NativePlayerError.INVALID_STATE, AVERROR_EXIT)
-
-private const val AVERROR_EXIT = -0x54495845

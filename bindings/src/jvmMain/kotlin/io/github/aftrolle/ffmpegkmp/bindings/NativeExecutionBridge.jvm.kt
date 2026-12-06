@@ -47,6 +47,4 @@ public actual suspend fun createPlatformMediaWriter(
 ): NativeMediaWriter = createJavaCppMediaWriter(output, container, fastStart, timeoutMicros, openEncoder = null)
 
 /** The desktop's encoders have no component names to exclude, so a config's exclusions have no effect. */
-@InternalFFmpegKmpApi
-public actual suspend fun platformVideoEncoderFor(config: NativeVideoEncoderConfig): NativeVideoTrackInfo? =
-    javaCppVideoEncoderFor(config, ::directEncoderPlan)
+internal fun platformEncoderPlan(config: NativeVideoEncoderConfig): EncoderPlan = directEncoderPlan(config)

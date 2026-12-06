@@ -21,12 +21,11 @@ import kotlin.concurrent.withLock
 /**
  * Opens a [SurfaceVideoEncoder] for a track the FFmpeg encoder of [info] took, or returns null:
  * Android 14 (API 34) and later, 8-bit SDR H.264 or HEVC, or HDR10 or HLG HEVC Main10, with a
- * hardware encoder that takes Surface input and that the config does not exclude
- * ([planMediaCodecEncoders]).
+ * hardware encoder that takes Surface input and that the config does not exclude.
  *
  * A track whose config names its encoder keeps that encoder: the surface opens the same MediaCodec
- * component, the one `codec_name` pins, which the writer sets to the component that opened where
- * the caller set none, whether it runs in hardware or not. Any other named encoder, or one with
+ * component, the one `codec_name` pins or else MediaCodec's default for the type, as FFmpeg's
+ * wrapper opens it, whether it runs in hardware or not. Any other named encoder, or one with
  * AVOptions besides `codec_name`, which MediaCodec's own API cannot take, gets no surface, and its
  * frames reach the FFmpeg encoder the caller named, one copy each.
  */
@@ -57,7 +56,8 @@ private val NativeVideoEncoderConfig.surfaceTakesTheNamedEncoder: Boolean
     get() = encoderName?.endsWith("_mediacodec") == true && encoderOptions.keys.all { it == "codec_name" }
 
 /**
- * Corrects [NativeVideoTrackInfo.hardware] for a named MediaCodec encoder, which FFmpeg reports as
+ * Names the component behind a MediaCodec encoder ([NativeVideoTrackInfo.platformEncoder]) and corrects
+ * [NativeVideoTrackInfo.hardware] for a named one, which FFmpeg reports as
  * hardware whichever component runs behind it. The component is the one `codec_name` pins, or else
  * the one MediaCodec's `createEncoderByType` opens, as FFmpeg's wrapper does: the first encoder
  * `MediaCodecList` lists for the type, its order being the platform's preference. Android 10 (API
@@ -65,40 +65,57 @@ private val NativeVideoEncoderConfig.surfaceTakesTheNamedEncoder: Boolean
  * their documented name prefixes, `OMX.google.` and `c2.android.`, and the rest count as hardware.
  */
 internal val describeMediaCodecTrack: TrackDescriber = { config, info ->
-    val codecs = if (config.encoderName?.endsWith("_mediacodec") == true) MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos else emptyArray()
+    val codecs = if (info.encoder.endsWith("_mediacodec")) MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos else emptyArray()
     val mime = mimeOf(config.codec)
     val component = config.pinnedComponent?.let { name -> codecs.firstOrNull { it.name == name } }
         ?: codecs.takeIf { config.pinnedComponent == null }?.firstOrNull { it.isEncoder && !it.isListedAlias() && mime in it.supportedTypes }
-    val hardware = component?.let { codec ->
+    val hardware = component?.takeIf { config.encoderName != null }?.let { codec ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             codec.isHardwareAccelerated
         } else {
             SOFTWARE_PREFIXES.none(codec.name::startsWith)
         }
     }
-    if (hardware == null || hardware == info.hardware) info else NativeVideoTrackInfo(info.inputFormat, hardware, info.encoder, info.bitRate, info.platformEncoder)
+    if (component == null) info else NativeVideoTrackInfo(info.inputFormat, hardware ?: info.hardware, info.encoder, info.bitRate, component.name)
 }
 
-/** The MediaCodec encoders to open in turn for [config]; see [mediaCodecEncoderPlan]. */
-internal fun planMediaCodecEncoders(config: NativeVideoEncoderConfig): EncoderPlan =
-    mediaCodecEncoderPlan(config, mediaCodecEncoders(mimeOf(config.codec)))
+/** The configs to open in turn for a track; see [mediaCodecEncoderPlan]. */
+internal fun platformEncoderPlan(config: NativeVideoEncoderConfig): EncoderPlan =
+    mediaCodecEncoderPlan(config) { mediaCodecEncoders(mimeOf(config.codec), copyPathFormatOf(config)) }
 
-/** The encoders `MediaCodecList` lists for [mime], in its order, each with the aliases Android 10 and later list it under too. */
-private fun mediaCodecEncoders(mime: String): List<PlatformEncoderComponent> {
-    val encoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
-        info.isEncoder && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+/**
+ * The encoders `MediaCodecList` lists for [mime], in its order, each with the aliases Android 10 and later list it under,
+ * and whether its capabilities take [format], where one is given.
+ */
+private fun mediaCodecEncoders(mime: String, format: MediaFormat? = null): List<PlatformEncoderComponent> {
+    val encoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.mapNotNull { info ->
+        info.supportedTypes.firstOrNull { it.equals(mime, ignoreCase = true) }?.takeIf { info.isEncoder }?.let { type -> info to type }
     }
-    val aliases = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        encoders.filter { it.isAlias }.groupBy({ it.canonicalName }, { it.name })
-    } else {
-        emptyMap()
+    fun takes(info: MediaCodecInfo, type: String) =
+        format == null || runCatching { info.getCapabilitiesForType(type).isFormatSupported(format) }.getOrDefault(false)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return encoders.map { (info, type) -> PlatformEncoderComponent(info.name, takesFormat = takes(info, type)) }
+    val aliases = encoders.filter { it.first.isAlias }.groupBy({ it.first.canonicalName }, { it.first.name })
+    return encoders.filterNot { it.first.isAlias }.map { (info, type) -> PlatformEncoderComponent(info.name, aliases[info.name].orEmpty(), takes(info, type)) }
+}
+
+/**
+ * The format FFmpeg's MediaCodec wrapper configures for [config] on the copy path, as far as a component's capabilities
+ * judge whether it opens: the size, which the wrapper aligns to 16 for H.264 and HEVC, and HEVC's Main10 profile for 10
+ * bits. The frame rate is left out: capabilities can reject a rate that the encoder still opens with.
+ */
+private fun copyPathFormatOf(config: NativeVideoEncoderConfig): MediaFormat {
+    fun aligned(size: Int) = if (config.codec == NativeVideoCodec.AV1) size else (size + 15) / 16 * 16
+    return MediaFormat.createVideoFormat(mimeOf(config.codec), aligned(config.width), aligned(config.height)).apply {
+        if (config.codec == NativeVideoCodec.HEVC && (config.bitDepth == 10 || config.dynamicRange != NativeDynamicRange.SDR)) {
+            setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
+        }
     }
-    return encoders.filterNot { it.isListedAlias() }.map { PlatformEncoderComponent(it.name, aliases[it.name].orEmpty()) }
 }
 
 /** Android's own software codecs' name prefixes: OMX's before Android 10, Codec2's since. */
 private val SOFTWARE_PREFIXES = listOf("OMX.google.", "c2.android.")
 
+// Not named isAlias: the platform's member of that name, missing before Android 10, would be called instead.
 private fun MediaCodecInfo.isListedAlias(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isAlias
 
 private fun mimeOf(codec: NativeVideoCodec): String = when (codec) {
@@ -360,15 +377,17 @@ internal class SurfaceVideoEncoder private constructor(
                 NativeDynamicRange.HLG -> listOf(MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
             }
             val reasons = mutableListOf<String>()
-            val allowed = planMediaCodecEncoders(config).attempts.mapNotNullTo(HashSet()) { it.platformEncoder }
+            val excluded = config.excludedEncoders.takeIf { it.isNotEmpty() }?.let { patterns ->
+                mediaCodecEncoders(mime).filter { it.isExcludedBy(patterns) }.flatMapTo(HashSet()) { it.aliases + it.name }
+            }.orEmpty()
             for (profile in profiles) {
                 val format = formatOf(config, info, mime, profile)
                 // Null for MediaCodec's default encoder for the type, as FFmpeg's wrapper opens one without codec_name.
                 val names: List<String?> = when {
-                    config.encoderName == null -> hardwareEncoders(mime, format).filter { it in allowed }
+                    config.encoderName == null -> hardwareEncoders(mime, format).filterNot { it in excluded }
                     else -> listOf(config.pinnedComponent)
                 }
-                if (names.isEmpty()) reasons += "no hardware encoder that is not excluded takes $format"
+                if (names.isEmpty()) reasons += "no hardware encoder takes $format"
                 for (name in names) {
                     val codec = runCatching {
                         if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createEncoderByType(mime)

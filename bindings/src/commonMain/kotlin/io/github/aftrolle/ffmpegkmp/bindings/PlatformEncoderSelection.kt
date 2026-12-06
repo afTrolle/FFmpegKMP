@@ -7,51 +7,71 @@ package io.github.aftrolle.ffmpegkmp.bindings
 internal fun isExcludedEncoder(name: String, patterns: Collection<String>): Boolean =
     patterns.any { pattern -> if (pattern.endsWith('*')) name.startsWith(pattern.dropLast(1)) else name == pattern }
 
-/** An encoder component as the platform lists it, with the other names it is listed under, such as Android 10's aliases. */
-internal class PlatformEncoderComponent(val name: String, val aliases: List<String> = emptyList())
-
-/** One encoder to open for a track: the config the writer opens, and the platform component it pins, where it pins one. */
-internal class EncoderAttempt(val config: NativeVideoEncoderConfig, val platformEncoder: String?)
-
-/** The encoders to open in turn, the first that opens winning, and why there are none where the platform has none left. */
-internal class EncoderPlan(val attempts: List<EncoderAttempt>, val unavailable: String? = null)
-
-/** [config] opened as it is. */
-internal fun directEncoderPlan(config: NativeVideoEncoderConfig): EncoderPlan = EncoderPlan(listOf(EncoderAttempt(config, null)))
+/**
+ * An encoder component as the platform lists it, with the other names it is listed under, such as Android 10's aliases,
+ * and whether its capabilities take the track's format.
+ */
+internal class PlatformEncoderComponent(val name: String, val aliases: List<String> = emptyList(), val takesFormat: Boolean = true) {
+    fun isExcludedBy(patterns: Collection<String>): Boolean = (aliases + name).any { isExcludedEncoder(it, patterns) }
+}
 
 /**
- * The encoders to open for [config] on Android, where [components] are the MediaCodec encoders for its codec in
- * `MediaCodecList`'s order, which is the platform's preference.
- *
- * Where MediaCodec would choose the component, under a hardware-first preference or for a named `*_mediacodec`
- * encoder without `codec_name`, each component the config's [NativeVideoEncoderConfig.excludedEncoders] do not exclude
- * is pinned with `codec_name` in turn, as `createEncoderByType` tries them; `AUTO` then falls back to the software encoders. A component the caller pins
- * itself, and a software preference, are opened as they are.
+ * The configs to open for a track in turn, the first that opens winning, and, where no platform component is left to
+ * try, why.
  */
-internal fun mediaCodecEncoderPlan(
-    config: NativeVideoEncoderConfig,
-    components: List<PlatformEncoderComponent>,
-): EncoderPlan {
+internal class EncoderPlan(val configs: List<NativeVideoEncoderConfig>, val unavailable: String? = null)
+
+/** [config] opened as it is. */
+internal fun directEncoderPlan(config: NativeVideoEncoderConfig): EncoderPlan = EncoderPlan(listOf(config))
+
+/**
+ * The configs to open for [config] on Android, where [components] lists the MediaCodec encoders for its codec in
+ * `MediaCodecList`'s order, read only when the config excludes any.
+ *
+ * Where MediaCodec would choose the component, under `AUTO` or `REQUIRE_HARDWARE` or for a named `*_mediacodec`
+ * encoder without `codec_name`, and the config excludes any, each component neither excluded nor unable to take the
+ * format is pinned with `codec_name` in turn, as `createEncoderByType` walks its list, and `AUTO` then keeps its
+ * fallback to the software encoders. Anything else is opened as it is.
+ */
+internal fun mediaCodecEncoderPlan(config: NativeVideoEncoderConfig, components: () -> List<PlatformEncoderComponent>): EncoderPlan {
     val named = config.encoderName
-    val pinned = config.encoderOptions[CODEC_NAME]?.takeIf { named?.endsWith(MEDIACODEC_SUFFIX) == true }
-    val platformChooses = if (named == null) config.preference != NativePlayerDecoderPreference.SOFTWARE else named.endsWith(MEDIACODEC_SUFFIX) && pinned == null
-    if (!platformChooses) return EncoderPlan(listOf(EncoderAttempt(config, pinned)))
+    val platformChooses = when {
+        named == null -> config.preference != NativePlayerDecoderPreference.SOFTWARE
+        else -> named.endsWith(MEDIACODEC_SUFFIX) && CODEC_NAME !in config.encoderOptions
+    }
+    if (config.excludedEncoders.isEmpty() || !platformChooses) return directEncoderPlan(config)
+    val (excluded, allowed) = components().partition { it.isExcludedBy(config.excludedEncoders) }
+    val (candidates, unsupported) = allowed.partition { it.takesFormat }
     val wrapper = named ?: "${FFMPEG_CODEC_NAMES.getValue(config.codec)}$MEDIACODEC_SUFFIX"
-    val allowed = components.filterNot { component -> (listOf(component.name) + component.aliases).any { isExcludedEncoder(it, config.excludedEncoders) } }
-    val attempts = allowed.map { component ->
-        EncoderAttempt(config.with(encoderName = wrapper, encoderOptions = config.encoderOptions + (CODEC_NAME to component.name)), component.name)
+    val pinned = candidates.map { config.with(encoderName = wrapper, encoderOptions = config.encoderOptions + (CODEC_NAME to it.name)) }
+    val software = config.with(preference = NativePlayerDecoderPreference.SOFTWARE)
+        .takeIf { named == null && config.preference == NativePlayerDecoderPreference.AUTO }
+    val unavailable = if (candidates.isNotEmpty()) null else {
+        "no MediaCodec encoder for ${config.codec} is left to try (excluded: ${excluded.joinToString { it.name }.ifEmpty { "none" }}; " +
+            "not taking the format: ${unsupported.joinToString { it.name }.ifEmpty { "none" }})"
     }
-    val software = if (named == null && config.preference == NativePlayerDecoderPreference.AUTO) {
-        listOf(EncoderAttempt(config.with(preference = NativePlayerDecoderPreference.SOFTWARE), null))
-    } else {
-        emptyList()
+    return EncoderPlan(pinned + listOfNotNull(software), unavailable)
+}
+
+/**
+ * The first of the plan's configs that [open] opens, trying them in turn as `createEncoderByType` walks its list; where
+ * none opens, a failure to [action] naming each tried and why it failed. Each config is tried once, and a failure of
+ * the writer rather than of an encoder ends the walk at once, as no other encoder would fare better.
+ */
+internal fun <T> EncoderPlan.firstThatOpens(action: String, open: (NativeVideoEncoderConfig) -> T): T {
+    val failures = listOfNotNull(unavailable).toMutableList()
+    var code = NativePlayerError.UNSUPPORTED
+    for (attempt in configs) {
+        try {
+            return open(attempt)
+        } catch (failure: NativeMediaWriterException) {
+            if (failure.errorCode in WRITER_FAILURES) throw failure
+            code = failure.errorCode
+            failures += "${attempt.encoderOptions[CODEC_NAME] ?: "software"}: ${failure.reason ?: failure.message}"
+        }
     }
-    val unavailable = when {
-        attempts.isNotEmpty() -> null
-        components.isEmpty() -> "the device lists no MediaCodec encoder for ${config.codec}"
-        else -> "every MediaCodec encoder for ${config.codec} is excluded: ${components.joinToString { it.name }}"
-    }
-    return EncoderPlan(attempts + software, unavailable)
+    val reason = failures.joinToString("; ")
+    throw NativeMediaWriterException("Could not $action: $reason", code, reason)
 }
 
 private fun NativeVideoEncoderConfig.with(
@@ -62,6 +82,12 @@ private fun NativeVideoEncoderConfig.with(
     width, height, frameRateNumerator, frameRateDenominator, codec, dynamicRange, preference, bitRate, keyframeIntervalMicros,
     hdrMetadata, bitDepth, encoderName, encoderOptions, excludedEncoders,
 )
+
+/** `AVERROR_EXIT`, what adding a track returns once the writer is aborted. */
+private const val AVERROR_EXIT = -0x54495845
+
+/** The writer aborted, or past adding tracks. */
+private val WRITER_FAILURES = setOf(AVERROR_EXIT, NativePlayerError.INVALID_STATE)
 
 private const val CODEC_NAME = "codec_name"
 private const val MEDIACODEC_SUFFIX = "_mediacodec"

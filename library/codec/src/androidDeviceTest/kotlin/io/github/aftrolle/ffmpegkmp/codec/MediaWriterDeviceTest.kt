@@ -49,9 +49,6 @@ class MediaWriterDeviceTest {
     @Test
     fun mediaCodecEncodesH264ThatDecodesBackFrameForFrame() = runBlocking {
         val config = VideoEncoderConfig(128, 128, FrameRate(30))
-        if (Build.VERSION.SDK_INT < 29 && Build.HARDWARE == "ranchu" && onlyCodec2AvcEncoders()) {
-            return@runBlocking println("Skipped: this Android 9 emulator image lists only c2.android.avc.encoder, which encodes every frame black")
-        }
         assertTrue(MediaWriter.canEncode(config), "MediaCodec encodes H.264 on every device")
         val output = directory / "sdr.mp4"
         timesOutOnTheEmulator {
@@ -273,10 +270,6 @@ class MediaWriterDeviceTest {
             println("The emulator's encoder timed out: ${failure.message}")
         }
     }
-
-    private fun onlyCodec2AvcEncoders(): Boolean = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
-        .filter { it.isEncoder && android.media.MediaFormat.MIMETYPE_VIDEO_AVC in it.supportedTypes }
-        .all { it.name.startsWith("c2.") }
 
     /** The 12-bit frame number the fixture generator draws as 16x16 cells in the top rows. */
     private fun VideoFrame.number(): Int = assertNotNull(
