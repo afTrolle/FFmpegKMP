@@ -421,8 +421,9 @@ private class GpuCanvas(
 /**
  * The F16 canvas's linear light, 1.0 at 203 nits, to the full-range PQ or HLG codes an HDR track's BT.2020 buffer
  * holds: the inverse of the decode shader in `VideoFrameImage.android.kt`, with the same matrix the other way round.
- * The scene is premultiplied over transparent black, so its RGB is the light and the output is opaque. HLG takes
- * the inverse of BT.2100's OOTF for a 1000-nit display before its OETF, as the one-copy path's converter does; the
+ * The scene is premultiplied over transparent black, so its RGB is the light and the output is opaque. A colour
+ * outside sRGB is negative on the canvas and in range only as BT.2020, so the floor at zero comes after the matrix,
+ * as in the converter. HLG takes the inverse of BT.2100's OOTF for a 1000-nit display before its OETF, as the one-copy path's converter does; the
  * log's argument is floored since `mix` keeps a NaN from the branch it discards.
  */
 private val ENCODE_SHADER = """
@@ -430,8 +431,8 @@ uniform shader scene;
 uniform float hlg;
 
 half4 main(float2 coord) {
-    float3 light = max(float3(scene.eval(coord).rgb), 0.0);
-    float3 wide = ${Bt2020Matrices.agsl(Bt2020Matrices.fromSrgb, "light")};
+    float3 light = float3(scene.eval(coord).rgb);
+    float3 wide = max(${Bt2020Matrices.agsl(Bt2020Matrices.fromSrgb, "light")}, 0.0);
     float3 code;
     if (hlg > 0.5) {
         float3 display = min(wide * (203.0 / 1000.0), 1.0);

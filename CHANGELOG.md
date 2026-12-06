@@ -65,6 +65,10 @@ may break the public API; every break is listed here with a migration note.
 
 ### Fixed
 
+- Android: `ComposeFrameRenderer` drawing into an HDR track's input surface floored the canvas's light
+  at zero before the matrix to BT.2020, so a colour outside sRGB, which is negative there, was pulled
+  to sRGB's gamut and, when bright, clipped towards yellow or white. The floor now follows the matrix,
+  as in the one-copy path's converter.
 - Android 7.0 and 7.1: `ComposeFrameRenderer`'s first `render` failed with `BadTokenException: Unable
   to add window -- token null is not for an application`, so every Compose export failed there. Before
   Android 8.0 a `Presentation` is an application window, which needs an activity's token; the

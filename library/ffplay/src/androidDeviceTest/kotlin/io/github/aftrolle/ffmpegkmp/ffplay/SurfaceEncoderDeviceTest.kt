@@ -65,7 +65,7 @@ import org.junit.Assume.assumeTrue
  * device has no such encoder the renderer keeps the one-copy path and the tests still pass, except
  * where they say a track must be zero-copy. The emulator's MediaCodec encoders take frames without
  * giving packets, so there a writer that timed out, within its timeout, is the other outcome that
- * passes. The HDR10 test needs the surface and is skipped, with the reason printed, where no
+ * passes. The HDR10 and HLG tests need the surface and are skipped, with the reason printed, where no
  * hardware encoder opens one.
  *
  * ```
@@ -160,20 +160,42 @@ class SurfaceEncoderDeviceTest {
     }
 
     /**
-     * HDR10 through the surface: six flat patches of known linear light on the F16 canvas, 0.1 to 4.93 (1000 nits)
-     * and a saturated red, plus the frame number, through an HDR10 HEVC track's input surface and, with a renderer
-     * that has no track, through the one-copy path's converter. Both files decode back as 10-bit BT.2020 PQ with
-     * the config's metadata, each frame with its number, and each patch within [hdrTolerance] of what was drawn and
-     * of the other path, so a wrong matrix or curve in the encode shader shows against the converter.
+     * HDR10 through the surface: eight flat patches of known linear light on the F16 canvas, 0.1 to 4.93 (1000 nits),
+     * a saturated red and two colours outside sRGB, plus the frame number, through an HDR10 HEVC track's input
+     * surface and, with a renderer that has no track, through the one-copy path's converter. Both files decode back
+     * as 10-bit BT.2020 PQ with the config's metadata, each frame with its number, and each patch within
+     * [hdrTolerance] of what was drawn and of the other path, so a wrong matrix or curve in the encode shader shows
+     * against the converter.
      */
     @Test
-    fun hdr10PatchesEncodeThroughTheSurfaceAsThroughMemoryAndDecodeBackAsBt2020Pq() = runBlocking {
-        assumeTrue("Needs Android 14", Build.VERSION.SDK_INT >= 34)
-        val config = VideoEncoderConfig(
+    fun hdr10PatchesEncodeThroughTheSurfaceAsThroughMemoryAndDecodeBackAsBt2020Pq() = hdrPatchesEncodeThroughBothPaths(
+        VideoEncoderConfig(
             SIZE, SIZE, FrameRate(30), VideoCodec.HEVC, DynamicRange.HDR10,
             hdrMetadata = HdrMetadata(MasteringDisplay.DisplayP3At1000Nits, ContentLightMetadata(1000, 400)),
-        )
-        assumeTrue("No HDR10 HEVC encoder on this device", MediaWriter.canEncode(config))
+        ),
+        ColorTransfer.PQ,
+    ) { path, info ->
+        assertEquals(1000.0, info.hdrMetadata?.masteringDisplay?.maxLuminance, "$path: peak luminance in ${info.hdrMetadata}")
+        assertEquals(1000, info.hdrMetadata?.contentLight?.maxContentLightLevel, "$path: MaxCLL in ${info.hdrMetadata}")
+    }
+
+    /**
+     * The same patches through an HLG HEVC track, which the encode shader reaches by the inverse of BT.2100's OOTF
+     * and HLG's OETF rather than PQ's curve: both files decode back as 10-bit BT.2020 HLG.
+     */
+    @Test
+    fun hlgPatchesEncodeThroughTheSurfaceAsThroughMemoryAndDecodeBackAsBt2020Hlg() = hdrPatchesEncodeThroughBothPaths(
+        VideoEncoderConfig(SIZE, SIZE, FrameRate(30), VideoCodec.HEVC, DynamicRange.HLG),
+        ColorTransfer.HLG,
+    )
+
+    private fun hdrPatchesEncodeThroughBothPaths(
+        config: VideoEncoderConfig,
+        transfer: ColorTransfer,
+        alsoHolds: (path: String, info: VideoInfo) -> Unit = { _, _ -> },
+    ) = runBlocking {
+        assumeTrue("Needs Android 14", Build.VERSION.SDK_INT >= 34)
+        assumeTrue("No $transfer HEVC encoder on this device", MediaWriter.canEncode(config))
         val patches = hdrPatches()
         timesOutOnTheEmulator {
             val (viaSurface, viaCopy) = listOf(true, false).map { surface ->
@@ -189,7 +211,7 @@ class SurfaceEncoderDeviceTest {
                     if (!surface) {
                         assertFalse(track.zeroCopy)
                     } else if (!track.zeroCopy) {
-                        val reason = "No hardware encoder opened an HDR10 input surface on ${Build.MODEL} (API ${Build.VERSION.SDK_INT}); " +
+                        val reason = "No hardware encoder opened a $transfer input surface on ${Build.MODEL} (API ${Build.VERSION.SDK_INT}); " +
                             "the track kept the memory path with ${track.encoderName}"
                         println("Skipped: $reason")
                         assumeTrue(reason, false)
@@ -206,18 +228,17 @@ class SurfaceEncoderDeviceTest {
             for ((path, clip) in listOf("surface" to viaSurface, "copy" to viaCopy)) {
                 val info = clip.info
                 assertEquals(ColorPrimaries.BT2020, info.color.primaries, "$path: primaries")
-                assertEquals(ColorTransfer.PQ, info.color.transfer, "$path: transfer")
+                assertEquals(transfer, info.color.transfer, "$path: transfer")
                 assertEquals(10, info.bitDepth, "$path: bit depth")
-                assertEquals(1000.0, info.hdrMetadata?.masteringDisplay?.maxLuminance, "$path: peak luminance in ${info.hdrMetadata}")
-                assertEquals(1000, info.hdrMetadata?.contentLight?.maxContentLightLevel, "$path: MaxCLL in ${info.hdrMetadata}")
+                alsoHolds(path, info)
                 assertEquals((0 until HDR_FRAMES).toList(), clip.frames.map { it.number }, "$path: frame numbers")
             }
             assertEquals(viaCopy.info.hdrMetadata, viaSurface.info.hdrMetadata, "the surface path's HDR metadata")
-            println("SurfaceEncoderDeviceTest: HDR10 patches drawn ${HDR_PATCHES.map { it.toList() }}")
+            println("SurfaceEncoderDeviceTest: $transfer patches drawn ${HDR_PATCHES.map { it.toList() }}")
             for (frameIndex in listOf(0, HDR_FRAMES - 1)) {
                 val surface = viaSurface.frames[frameIndex].patches
                 val copy = viaCopy.frames[frameIndex].patches
-                println("SurfaceEncoderDeviceTest: frame $frameIndex through the surface ${surface.map { it.rounded() }}, through the copy ${copy.map { it.rounded() }}")
+                println("SurfaceEncoderDeviceTest: $transfer frame $frameIndex through the surface ${surface.map { it.rounded() }}, through the copy ${copy.map { it.rounded() }}")
                 HDR_PATCHES.forEachIndexed { patch, drawn ->
                     for (channel in 0 until 3) {
                         val expected = drawn[channel]
@@ -245,7 +266,7 @@ class SurfaceEncoderDeviceTest {
      * per code over these values, a hardware encoder's quantisation of a flat patch moves it a few codes, and the
      * 4:2:0 chroma rounding leaves a small constant on the dark patch and the red one's empty channels.
      */
-    private fun hdrTolerance(expected: Double): Double = 0.06 * expected + 0.03
+    private fun hdrTolerance(expected: Double): Double = 0.06 * abs(expected) + 0.03
 
     /** The patches as an F16 bitmap in linear extended sRGB, [HDR_PATCHES] as vertical bands below the number rows. */
     private fun hdrPatches(): ImageBitmap {
@@ -321,7 +342,10 @@ class SurfaceEncoderDeviceTest {
         val TIMEOUT = 5.seconds
         val PATCH_RGB = listOf(200, 100, 40)
 
-        /** Linear light, 1.0 at 203 nits: greys from 20 nits to 1000, and red at reference white. */
+        /**
+         * Linear light, 1.0 at 203 nits: greys from 20 nits to 1000, sRGB's red at reference white, and BT.2020's
+         * red and green there, which are negative in sRGB's other channels.
+         */
         val HDR_PATCHES = listOf(
             doubleArrayOf(0.1, 0.1, 0.1),
             doubleArrayOf(0.5, 0.5, 0.5),
@@ -329,7 +353,12 @@ class SurfaceEncoderDeviceTest {
             doubleArrayOf(2.0, 2.0, 2.0),
             doubleArrayOf(1000.0 / 203.0, 1000.0 / 203.0, 1000.0 / 203.0),
             doubleArrayOf(1.0, 0.0, 0.0),
+            bt2020(1.0, 0.0, 0.0),
+            bt2020(0.0, 1.0, 0.0),
         )
+
+        private fun bt2020(vararg light: Double): DoubleArray =
+            DoubleArray(3) { row -> (0 until 3).sumOf { Bt2020Matrices.toSrgb[row * 3 + it] * light[it] } }
     }
 }
 
