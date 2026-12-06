@@ -25,6 +25,15 @@ may break the public API; every break is listed here with a migration note.
 - `FrameExtractor` (codec, experimental) and `FrameExtractor.extractImageBitmap(...)` (ffplay):
   `extractFrame`'s frames one at a time through one decoder it reopens for each source and closes
   once idle, for a list of posters.
+- `VideoEncoderConfig.excludedPlatformEncoders` (codec): MediaCodec components never to open where
+  the platform would choose the encoder, by exact name or a prefix ending in `*`, so an app can drop a
+  faulty encoder found in the field from a remote-config list. A non-empty set opens the first
+  component `MediaCodecList` lists that it does not exclude, that takes the format and that opens; with
+  none, `AUTO` goes on to the software encoders and `REQUIRE_HARDWARE` has no encoder. Empty, the
+  default, changes nothing. No effect off Android.
+- `VideoTrack.platformEncoderName` (codec): the MediaCodec component encoding the track, such as
+  `c2.qti.avc.encoder` behind `h264_mediacodec`, or the input surface's for a zero-copy track, so an
+  app can report which one wrote a faulty file; null off Android and for FFmpeg's own encoders.
 
 ### Changed
 
@@ -51,9 +60,15 @@ may break the public API; every break is listed here with a migration note.
 - Native runtime: converting into or out of an Android bitmap reads its data space
   (`AndroidBitmap_getDataSpace`, API 30), so a bitmap tagged BT.2020 PQ or HLG converts as such. A
   consumer's committed runtime has to be rebuilt for this and the fixes below.
+- `VideoEncoderConfig` has a new last parameter, so code compiled against the previous release has to
+  be recompiled; source that names its arguments or leaves the new one out is unchanged.
 
 ### Fixed
 
+- Android 7.0 and 7.1: `ComposeFrameRenderer`'s first `render` failed with `BadTokenException: Unable
+  to add window -- token null is not for an application`, so every Compose export failed there. Before
+  Android 8.0 a `Presentation` is an application window, which needs an activity's token; the
+  renderer's is now a private presentation window on its own virtual display.
 - `FFplaySurface` attached its output on the main thread, and the native attach opens the decoder
   and decodes the frame it shows before it returns, so opening a screen of videos held the UI for up
   to two seconds. Android's surfaces and the Compose Canvas surface now attach and detach on

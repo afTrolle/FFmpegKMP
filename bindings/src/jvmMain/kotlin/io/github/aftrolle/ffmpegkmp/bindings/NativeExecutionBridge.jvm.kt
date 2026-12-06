@@ -45,3 +45,6 @@ public actual suspend fun createPlatformMediaWriter(
     fastStart: Boolean,
     timeoutMicros: Long,
 ): NativeMediaWriter = createJavaCppMediaWriter(output, container, fastStart, timeoutMicros, openEncoder = null)
+
+/** The desktop's encoders have no component names to exclude, so a config's exclusions have no effect. */
+internal fun platformEncoderPlan(config: NativeVideoEncoderConfig): EncoderPlan = directEncoderPlan(config)

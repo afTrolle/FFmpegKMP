@@ -478,6 +478,20 @@ an encoder takes it, as for HDR.
 
   On Android 14 a named MediaCodec encoder with no option but `codec_name` takes the input surface
   through that same component; any other named encoder keeps FFmpeg's and takes frames from memory.
+- `excludedPlatformEncoders` keeps faulty MediaCodec encoders out where the platform would choose
+  one, as a list from remote config. An entry matches a component name exactly
+  (`OMX.qcom.video.encoder.avc`) or as a prefix ending in `*` (`OMX.qcom.*`), and Android 10's
+  aliases too. Under `AUTO` and `REQUIRE_HARDWARE`, and for a named `*_mediacodec` encoder without
+  `codec_name`, a non-empty set walks the components `MediaCodecList` lists, in its order, as
+  `createEncoderByType` does, skipping the excluded ones and those that do not take the format, and
+  opens the first that opens; the input surface skips the excluded ones too. With none left or none
+  opening, `AUTO` goes on to the software encoders and the others have no encoder. Empty, it
+  changes nothing; off Android it has no effect. `VideoTrack.platformEncoderName` names the
+  component a track encodes with, which is what to report and to put in the list.
+
+  ```kotlin
+  val config = VideoEncoderConfig(1920, 1080, FrameRate(30), excludedPlatformEncoders = remoteConfig.badEncoders.toSet())
+  ```
 - Outputs are a `File`, or a seekable read-write `Handle`, which an MP4's fast start reads back to
   put its index first. The container is an MP4; `open(..., fastStart = true)` moves its index to
   the front.
