@@ -57,6 +57,8 @@ public class NativeVideoEncoderConfig(
     public val encoderName: String? = null,
     /** The named encoder's AVOptions. */
     public val encoderOptions: Map<String, String> = emptyMap(),
+    /** Platform encoder components not to open where the platform would choose one; see [isExcludedEncoder]. */
+    public val excludedEncoders: Set<String> = emptySet(),
 ) {
     /** [encoderOptions] as `ffmpegkmp_video_encoder_config.options` holds them: each key and value NUL-terminated, in turn. */
     public fun encodedOptions(): ByteArray = packCodecOptions(encoderOptions)
@@ -77,6 +79,8 @@ public class NativeVideoTrackInfo(
     public val encoder: String,
     /** Bits per second the encoder opened with; 0 where the platform does not say. */
     public val bitRate: Long = 0,
+    /** The platform component behind [encoder], such as a MediaCodec component's name; null where none is known. */
+    public val platformEncoder: String? = null,
 )
 
 @InternalFFmpegKmpApi

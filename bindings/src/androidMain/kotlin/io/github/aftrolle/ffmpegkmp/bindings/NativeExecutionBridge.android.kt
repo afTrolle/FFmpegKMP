@@ -108,7 +108,12 @@ public actual suspend fun createPlatformMediaWriter(
     container: NativeContainer,
     fastStart: Boolean,
     timeoutMicros: Long,
-): NativeMediaWriter = createJavaCppMediaWriter(output, container, fastStart, timeoutMicros, openSurfaceVideoEncoder, describeMediaCodecTrack)
+): NativeMediaWriter =
+    createJavaCppMediaWriter(output, container, fastStart, timeoutMicros, openSurfaceVideoEncoder, describeMediaCodecTrack, ::planMediaCodecEncoders)
+
+@InternalFFmpegKmpApi
+public actual suspend fun platformVideoEncoderFor(config: NativeVideoEncoderConfig): NativeVideoTrackInfo? =
+    javaCppVideoEncoderFor(config, ::planMediaCodecEncoders)
 
 /**
  * A decoder rendering into [GpuBufferImages] of `frameRing` images. The reader is made before

@@ -590,7 +590,7 @@ final class io.github.aftrolle.ffmpegkmp.codec/VideoDecodingException : io.githu
 }
 
 final class io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig { // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig|null[0]
-    constructor <init>(kotlin/Int, kotlin/Int, io.github.aftrolle.ffmpegkmp.codec/FrameRate?, io.github.aftrolle.ffmpegkmp.codec/VideoCodec = ..., io.github.aftrolle.ffmpegkmp.codec/DynamicRange = ..., kotlin/Int? = ..., io.github.aftrolle.ffmpegkmp.codec/HdrMetadata? = ..., kotlin/Long? = ..., kotlin.time/Duration = ..., io.github.aftrolle.ffmpegkmp.codec/CodecSelection = ...) // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.<init>|<init>(kotlin.Int;kotlin.Int;io.github.aftrolle.ffmpegkmp.codec.FrameRate?;io.github.aftrolle.ffmpegkmp.codec.VideoCodec;io.github.aftrolle.ffmpegkmp.codec.DynamicRange;kotlin.Int?;io.github.aftrolle.ffmpegkmp.codec.HdrMetadata?;kotlin.Long?;kotlin.time.Duration;io.github.aftrolle.ffmpegkmp.codec.CodecSelection){}[0]
+    constructor <init>(kotlin/Int, kotlin/Int, io.github.aftrolle.ffmpegkmp.codec/FrameRate?, io.github.aftrolle.ffmpegkmp.codec/VideoCodec = ..., io.github.aftrolle.ffmpegkmp.codec/DynamicRange = ..., kotlin/Int? = ..., io.github.aftrolle.ffmpegkmp.codec/HdrMetadata? = ..., kotlin/Long? = ..., kotlin.time/Duration = ..., io.github.aftrolle.ffmpegkmp.codec/CodecSelection = ..., kotlin.collections/Set<kotlin/String> = ...) // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.<init>|<init>(kotlin.Int;kotlin.Int;io.github.aftrolle.ffmpegkmp.codec.FrameRate?;io.github.aftrolle.ffmpegkmp.codec.VideoCodec;io.github.aftrolle.ffmpegkmp.codec.DynamicRange;kotlin.Int?;io.github.aftrolle.ffmpegkmp.codec.HdrMetadata?;kotlin.Long?;kotlin.time.Duration;io.github.aftrolle.ffmpegkmp.codec.CodecSelection;kotlin.collections.Set<kotlin.String>){}[0]
 
     final val bitDepth // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.bitDepth|{}bitDepth[0]
         final fun <get-bitDepth>(): kotlin/Int? // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.bitDepth.<get-bitDepth>|<get-bitDepth>(){}[0]
@@ -604,6 +604,8 @@ final class io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig { // io.github
         final fun <get-dynamicRange>(): io.github.aftrolle.ffmpegkmp.codec/DynamicRange // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.dynamicRange.<get-dynamicRange>|<get-dynamicRange>(){}[0]
     final val encoder // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.encoder|{}encoder[0]
         final fun <get-encoder>(): io.github.aftrolle.ffmpegkmp.codec/CodecSelection // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.encoder.<get-encoder>|<get-encoder>(){}[0]
+    final val excludedPlatformEncoders // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.excludedPlatformEncoders|{}excludedPlatformEncoders[0]
+        final fun <get-excludedPlatformEncoders>(): kotlin.collections/Set<kotlin/String> // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.excludedPlatformEncoders.<get-excludedPlatformEncoders>|<get-excludedPlatformEncoders>(){}[0]
     final val frameRate // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.frameRate|{}frameRate[0]
         final fun <get-frameRate>(): io.github.aftrolle.ffmpegkmp.codec/FrameRate? // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.frameRate.<get-frameRate>|<get-frameRate>(){}[0]
     final val hdrMetadata // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.hdrMetadata|{}hdrMetadata[0]
@@ -617,6 +619,7 @@ final class io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig { // io.github
 
     final fun component1(): kotlin/Int // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.component1|component1(){}[0]
     final fun component10(): io.github.aftrolle.ffmpegkmp.codec/CodecSelection // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.component10|component10(){}[0]
+    final fun component11(): kotlin.collections/Set<kotlin/String> // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.component11|component11(){}[0]
     final fun component2(): kotlin/Int // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.component2|component2(){}[0]
     final fun component3(): io.github.aftrolle.ffmpegkmp.codec/FrameRate? // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.component3|component3(){}[0]
     final fun component4(): io.github.aftrolle.ffmpegkmp.codec/VideoCodec // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.component4|component4(){}[0]
@@ -625,7 +628,7 @@ final class io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig { // io.github
     final fun component7(): io.github.aftrolle.ffmpegkmp.codec/HdrMetadata? // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.component7|component7(){}[0]
     final fun component8(): kotlin/Long? // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.component8|component8(){}[0]
     final fun component9(): kotlin.time/Duration // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.component9|component9(){}[0]
-    final fun copy(kotlin/Int = ..., kotlin/Int = ..., io.github.aftrolle.ffmpegkmp.codec/FrameRate? = ..., io.github.aftrolle.ffmpegkmp.codec/VideoCodec = ..., io.github.aftrolle.ffmpegkmp.codec/DynamicRange = ..., kotlin/Int? = ..., io.github.aftrolle.ffmpegkmp.codec/HdrMetadata? = ..., kotlin/Long? = ..., kotlin.time/Duration = ..., io.github.aftrolle.ffmpegkmp.codec/CodecSelection = ...): io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.copy|copy(kotlin.Int;kotlin.Int;io.github.aftrolle.ffmpegkmp.codec.FrameRate?;io.github.aftrolle.ffmpegkmp.codec.VideoCodec;io.github.aftrolle.ffmpegkmp.codec.DynamicRange;kotlin.Int?;io.github.aftrolle.ffmpegkmp.codec.HdrMetadata?;kotlin.Long?;kotlin.time.Duration;io.github.aftrolle.ffmpegkmp.codec.CodecSelection){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., io.github.aftrolle.ffmpegkmp.codec/FrameRate? = ..., io.github.aftrolle.ffmpegkmp.codec/VideoCodec = ..., io.github.aftrolle.ffmpegkmp.codec/DynamicRange = ..., kotlin/Int? = ..., io.github.aftrolle.ffmpegkmp.codec/HdrMetadata? = ..., kotlin/Long? = ..., kotlin.time/Duration = ..., io.github.aftrolle.ffmpegkmp.codec/CodecSelection = ..., kotlin.collections/Set<kotlin/String> = ...): io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.copy|copy(kotlin.Int;kotlin.Int;io.github.aftrolle.ffmpegkmp.codec.FrameRate?;io.github.aftrolle.ffmpegkmp.codec.VideoCodec;io.github.aftrolle.ffmpegkmp.codec.DynamicRange;kotlin.Int?;io.github.aftrolle.ffmpegkmp.codec.HdrMetadata?;kotlin.Long?;kotlin.time.Duration;io.github.aftrolle.ffmpegkmp.codec.CodecSelection;kotlin.collections.Set<kotlin.String>){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.aftrolle.ffmpegkmp.codec/VideoEncoderConfig.toString|toString(){}[0]
@@ -700,6 +703,8 @@ final class io.github.aftrolle.ffmpegkmp.codec/VideoTrack : io.github.aftrolle.f
         final fun <get-inputFormat>(): io.github.aftrolle.ffmpegkmp.codec/FrameFormat // io.github.aftrolle.ffmpegkmp.codec/VideoTrack.inputFormat.<get-inputFormat>|<get-inputFormat>(){}[0]
     final val isHardware // io.github.aftrolle.ffmpegkmp.codec/VideoTrack.isHardware|{}isHardware[0]
         final fun <get-isHardware>(): kotlin/Boolean // io.github.aftrolle.ffmpegkmp.codec/VideoTrack.isHardware.<get-isHardware>|<get-isHardware>(){}[0]
+    final val platformEncoderName // io.github.aftrolle.ffmpegkmp.codec/VideoTrack.platformEncoderName|{}platformEncoderName[0]
+        final fun <get-platformEncoderName>(): kotlin/String? // io.github.aftrolle.ffmpegkmp.codec/VideoTrack.platformEncoderName.<get-platformEncoderName>|<get-platformEncoderName>(){}[0]
     final val zeroCopy // io.github.aftrolle.ffmpegkmp.codec/VideoTrack.zeroCopy|{}zeroCopy[0]
         final fun <get-zeroCopy>(): kotlin/Boolean // io.github.aftrolle.ffmpegkmp.codec/VideoTrack.zeroCopy.<get-zeroCopy>|<get-zeroCopy>(){}[0]
 
