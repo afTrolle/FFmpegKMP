@@ -473,10 +473,11 @@ public final class io/github/aftrolle/ffmpegkmp/codec/VideoDecodingException : i
 }
 
 public final class io/github/aftrolle/ffmpegkmp/codec/VideoEncoderConfig {
-	public synthetic fun <init> (IILio/github/aftrolle/ffmpegkmp/codec/FrameRate;Lio/github/aftrolle/ffmpegkmp/codec/VideoCodec;Lio/github/aftrolle/ffmpegkmp/codec/DynamicRange;Ljava/lang/Integer;Lio/github/aftrolle/ffmpegkmp/codec/HdrMetadata;Ljava/lang/Long;JLio/github/aftrolle/ffmpegkmp/codec/CodecSelection;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (IILio/github/aftrolle/ffmpegkmp/codec/FrameRate;Lio/github/aftrolle/ffmpegkmp/codec/VideoCodec;Lio/github/aftrolle/ffmpegkmp/codec/DynamicRange;Ljava/lang/Integer;Lio/github/aftrolle/ffmpegkmp/codec/HdrMetadata;Ljava/lang/Long;JLio/github/aftrolle/ffmpegkmp/codec/CodecSelection;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IILio/github/aftrolle/ffmpegkmp/codec/FrameRate;Lio/github/aftrolle/ffmpegkmp/codec/VideoCodec;Lio/github/aftrolle/ffmpegkmp/codec/DynamicRange;Ljava/lang/Integer;Lio/github/aftrolle/ffmpegkmp/codec/HdrMetadata;Ljava/lang/Long;JLio/github/aftrolle/ffmpegkmp/codec/CodecSelection;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IILio/github/aftrolle/ffmpegkmp/codec/FrameRate;Lio/github/aftrolle/ffmpegkmp/codec/VideoCodec;Lio/github/aftrolle/ffmpegkmp/codec/DynamicRange;Ljava/lang/Integer;Lio/github/aftrolle/ffmpegkmp/codec/HdrMetadata;Ljava/lang/Long;JLio/github/aftrolle/ffmpegkmp/codec/CodecSelection;Ljava/util/Set;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component10 ()Lio/github/aftrolle/ffmpegkmp/codec/CodecSelection;
+	public final fun component11 ()Ljava/util/Set;
 	public final fun component2 ()I
 	public final fun component3 ()Lio/github/aftrolle/ffmpegkmp/codec/FrameRate;
 	public final fun component4 ()Lio/github/aftrolle/ffmpegkmp/codec/VideoCodec;
@@ -485,8 +486,8 @@ public final class io/github/aftrolle/ffmpegkmp/codec/VideoEncoderConfig {
 	public final fun component7 ()Lio/github/aftrolle/ffmpegkmp/codec/HdrMetadata;
 	public final fun component8 ()Ljava/lang/Long;
 	public final fun component9-UwyO8pc ()J
-	public final fun copy-HOM7YUo (IILio/github/aftrolle/ffmpegkmp/codec/FrameRate;Lio/github/aftrolle/ffmpegkmp/codec/VideoCodec;Lio/github/aftrolle/ffmpegkmp/codec/DynamicRange;Ljava/lang/Integer;Lio/github/aftrolle/ffmpegkmp/codec/HdrMetadata;Ljava/lang/Long;JLio/github/aftrolle/ffmpegkmp/codec/CodecSelection;)Lio/github/aftrolle/ffmpegkmp/codec/VideoEncoderConfig;
-	public static synthetic fun copy-HOM7YUo$default (Lio/github/aftrolle/ffmpegkmp/codec/VideoEncoderConfig;IILio/github/aftrolle/ffmpegkmp/codec/FrameRate;Lio/github/aftrolle/ffmpegkmp/codec/VideoCodec;Lio/github/aftrolle/ffmpegkmp/codec/DynamicRange;Ljava/lang/Integer;Lio/github/aftrolle/ffmpegkmp/codec/HdrMetadata;Ljava/lang/Long;JLio/github/aftrolle/ffmpegkmp/codec/CodecSelection;ILjava/lang/Object;)Lio/github/aftrolle/ffmpegkmp/codec/VideoEncoderConfig;
+	public final fun copy-TNmY5B4 (IILio/github/aftrolle/ffmpegkmp/codec/FrameRate;Lio/github/aftrolle/ffmpegkmp/codec/VideoCodec;Lio/github/aftrolle/ffmpegkmp/codec/DynamicRange;Ljava/lang/Integer;Lio/github/aftrolle/ffmpegkmp/codec/HdrMetadata;Ljava/lang/Long;JLio/github/aftrolle/ffmpegkmp/codec/CodecSelection;Ljava/util/Set;)Lio/github/aftrolle/ffmpegkmp/codec/VideoEncoderConfig;
+	public static synthetic fun copy-TNmY5B4$default (Lio/github/aftrolle/ffmpegkmp/codec/VideoEncoderConfig;IILio/github/aftrolle/ffmpegkmp/codec/FrameRate;Lio/github/aftrolle/ffmpegkmp/codec/VideoCodec;Lio/github/aftrolle/ffmpegkmp/codec/DynamicRange;Ljava/lang/Integer;Lio/github/aftrolle/ffmpegkmp/codec/HdrMetadata;Ljava/lang/Long;JLio/github/aftrolle/ffmpegkmp/codec/CodecSelection;Ljava/util/Set;ILjava/lang/Object;)Lio/github/aftrolle/ffmpegkmp/codec/VideoEncoderConfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBitDepth ()Ljava/lang/Integer;
 	public final fun getBitRate ()Ljava/lang/Long;
@@ -494,6 +495,7 @@ public final class io/github/aftrolle/ffmpegkmp/codec/VideoEncoderConfig {
 	public final fun getCodec ()Lio/github/aftrolle/ffmpegkmp/codec/VideoCodec;
 	public final fun getDynamicRange ()Lio/github/aftrolle/ffmpegkmp/codec/DynamicRange;
 	public final fun getEncoder ()Lio/github/aftrolle/ffmpegkmp/codec/CodecSelection;
+	public final fun getExcludedPlatformEncoders ()Ljava/util/Set;
 	public final fun getFrameRate ()Lio/github/aftrolle/ffmpegkmp/codec/FrameRate;
 	public final fun getHdrMetadata ()Lio/github/aftrolle/ffmpegkmp/codec/HdrMetadata;
 	public final fun getHeight ()I
@@ -584,6 +586,7 @@ public final class io/github/aftrolle/ffmpegkmp/codec/VideoTrack : io/github/aft
 	public final fun getConfig ()Lio/github/aftrolle/ffmpegkmp/codec/VideoEncoderConfig;
 	public final fun getEncoderName ()Ljava/lang/String;
 	public final fun getInputFormat ()Lio/github/aftrolle/ffmpegkmp/codec/FrameFormat;
+	public final fun getPlatformEncoderName ()Ljava/lang/String;
 	public final fun getZeroCopy ()Z
 	public final fun isHardware ()Z
 	public final fun write-8Mi8wO0 (Lio/github/aftrolle/ffmpegkmp/codec/VideoFrame;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;

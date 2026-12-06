@@ -158,6 +158,21 @@ public data class VideoEncoderConfig(
      * fails the track. The browser encodes with WebCodecs and takes no [NamedCodec].
      */
     val encoder: CodecSelection = CodecPreference.AUTO,
+    /**
+     * MediaCodec components never to open where the platform would choose the encoder, such as a faulty one found
+     * in the field, as plain strings so that a remote-config list can be passed as it is. An entry matches a
+     * component of exactly its name, `OMX.qcom.video.encoder.avc`, or, ending in `*`, every component whose name
+     * starts with the rest, `OMX.qcom.*`; from Android 10 it also matches a component by its aliases.
+     *
+     * Where [encoder] is [CodecPreference.AUTO] or [CodecPreference.REQUIRE_HARDWARE], or a [NamedCodec] for a
+     * `*_mediacodec` encoder without `codec_name`, a non-empty set has the writer walk the components
+     * `MediaCodecList` lists for [codec], in its order, as `createEncoderByType` does, skipping those it excludes and
+     * those whose capabilities do not take the track's format, and open the first that opens; the track's input
+     * surface also skips the excluded ones. With none left or none opening, [CodecPreference.AUTO] goes on to the
+     * software encoders and the others have no encoder. A `codec_name` the caller sets is opened regardless. Empty,
+     * the default, changes nothing. It has no effect off Android.
+     */
+    val excludedPlatformEncoders: Set<String> = emptySet(),
 ) {
     init {
         require(width > 0 && height > 0 && width % 2 == 0 && height % 2 == 0) {
@@ -219,6 +234,7 @@ internal fun VideoEncoderConfig.toNative(): NativeVideoEncoderConfig = NativeVid
     preference = (encoder as? CodecPreference ?: CodecPreference.AUTO).toNative(),
     encoderName = (encoder as? NamedCodec)?.name,
     encoderOptions = (encoder as? NamedCodec)?.options.orEmpty(),
+    excludedEncoders = excludedPlatformEncoders,
     bitRate = bitRate ?: 0L,
     keyframeIntervalMicros = keyframeInterval.inWholeMicroseconds,
     bitDepth = bitDepth ?: 0,

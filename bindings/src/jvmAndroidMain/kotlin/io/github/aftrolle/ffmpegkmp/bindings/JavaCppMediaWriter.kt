@@ -53,7 +53,11 @@ internal fun createJavaCppMediaWriter(
 @InternalFFmpegKmpApi
 public actual suspend fun platformVideoEncoderFor(config: NativeVideoEncoderConfig): NativeVideoTrackInfo? {
     JavaCppBridgeLoader.load()
-    return config.withNative { native ->
+    return platformEncoderPlan(config).configs.firstNotNullOfOrNull(::encoderFor)
+}
+
+private fun encoderFor(config: NativeVideoEncoderConfig): NativeVideoTrackInfo? =
+    config.withNative { native ->
         val info = ffmpegkmp_video_track_info()
         try {
             bridge.ffmpegkmp_video_track_info_init(info)
@@ -64,7 +68,6 @@ public actual suspend fun platformVideoEncoderFor(config: NativeVideoEncoderConf
             info.close()
         }
     }
-}
 
 private class JavaCppMediaWriterEngine(
     private val writer: ffmpegkmp_writer,
@@ -79,7 +82,18 @@ private class JavaCppMediaWriterEngine(
     private val videoTracks = ConcurrentHashMap<Int, Pair<NativeVideoEncoderConfig, NativeVideoTrackInfo>>()
     private val encoders = ConcurrentHashMap<Int, PacketTrackEncoder>()
 
-    override fun addVideoTrack(config: NativeVideoEncoderConfig): NativeAddedVideoTrack = config.withNative { native ->
+    /**
+     * Opens the plan's configs in turn until one takes the track, which is described as that config opened it. A config
+     * that names its encoder is kept as it opened, pinned component and all, for the input surface; any other is kept
+     * as the caller gave it.
+     */
+    override fun addVideoTrack(config: NativeVideoEncoderConfig): NativeAddedVideoTrack {
+        val plan = platformEncoderPlan(config)
+        plan.configs.singleOrNull()?.takeIf { it === config }?.let { return addVideoTrack(config, it) }
+        return plan.firstThatOpens("add a ${config.width}x${config.height} ${config.codec} ${config.dynamicRange} track") { addVideoTrack(config, it) }
+    }
+
+    private fun addVideoTrack(config: NativeVideoEncoderConfig, attempt: NativeVideoEncoderConfig): NativeAddedVideoTrack = attempt.withNative { native ->
         val info = ffmpegkmp_video_track_info()
         try {
             bridge.ffmpegkmp_video_track_info_init(info)
@@ -89,7 +103,8 @@ private class JavaCppMediaWriterEngine(
                 NativeMediaWriterException(reason?.let { "$message: $it" } ?: message, code, reason)
             }
             val added = info.toNative()
-            NativeAddedVideoTrack(index, describeTrack?.invoke(config, added) ?: added).also { videoTracks[index] = config to it.info }
+            val kept = if (config.encoderName != null) attempt else config
+            NativeAddedVideoTrack(index, describeTrack?.invoke(attempt, added) ?: added).also { videoTracks[index] = kept to it.info }
         } finally {
             info.close()
         }

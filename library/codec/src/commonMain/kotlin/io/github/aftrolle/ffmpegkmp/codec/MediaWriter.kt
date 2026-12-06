@@ -111,7 +111,10 @@ public class MediaWriter private constructor(
      */
     public suspend fun addVideoTrack(config: VideoEncoderConfig): VideoTrack = addTrack("FFmpegKMP MediaWriter video") { thread ->
         val added = writing("add a video track: $config") { native.addVideoTrack(config.toNative()) }
-        VideoTrack(this, thread, added.index, config, checkNotNull(added.info.inputFormat.toFrameFormat()), added.info.encoder, added.info.hardware)
+        VideoTrack(
+            this, thread, added.index, config, checkNotNull(added.info.inputFormat.toFrameFormat()), added.info.encoder, added.info.hardware,
+            added.info.platformEncoder,
+        )
     }
 
     /** Adds an AAC track for interleaved float PCM. */
@@ -331,10 +334,12 @@ public class VideoTrack internal constructor(
      * `codec_name` pins or else the first `MediaCodecList` lists for the type, which MediaCodec
      * opens by default (`MediaCodecInfo.isHardwareAccelerated` from Android 10; before, Android's
      * software components are known by their `OMX.google.` and `c2.android.` prefixes). So
-     * `c2.android.avc.encoder` is software. FFmpeg does not say which implementation VideoToolbox
-     * runs, so VideoToolbox with `require_sw` still reports true.
+     * `c2.android.avc.encoder` is software. The same holds under a [CodecPreference] for the component
+     * the writer opened past [VideoEncoderConfig.excludedPlatformEncoders]. FFmpeg does not say which
+     * implementation VideoToolbox runs, so VideoToolbox with `require_sw` still reports true.
      */
     public val isHardware: Boolean,
+    private val copyPathPlatformEncoder: String?,
 ) : WriterTrack(writer, thread, index) {
     override val encoder: String get() = encoderName
 
@@ -350,6 +355,16 @@ public class VideoTrack internal constructor(
      * only frames from its renderer; [inputFormat] describes the other kind.
      */
     public val zeroCopy: Boolean get() = surface.load() != null
+
+    /**
+     * The platform component encoding the track's frames, such as the MediaCodec component `c2.qti.avc.encoder`
+     * behind [encoderName] `h264_mediacodec`, so that an app can tell which one wrote a faulty file and exclude it
+     * with [VideoEncoderConfig.excludedPlatformEncoders]. For a [zeroCopy] track it is the input surface's encoder;
+     * otherwise the one `codec_name` pins or the writer opened past the excluded ones, or else the first
+     * `MediaCodecList` lists for the type, which MediaCodec opens by default. Null where no component is known: off
+     * Android, and for FFmpeg's own encoders such as libaom.
+     */
+    public val platformEncoderName: String? get() = inputSurfaceEncoderName ?: copyPathPlatformEncoder
 
     /** The platform encoder behind a [zeroCopy] track's input surface, such as a MediaCodec component; null otherwise. */
     @InternalFFmpegKmpApi

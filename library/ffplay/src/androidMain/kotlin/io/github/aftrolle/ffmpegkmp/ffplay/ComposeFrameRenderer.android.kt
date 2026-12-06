@@ -28,6 +28,7 @@ import android.os.Bundle
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
@@ -75,8 +76,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * A composition on Android needs a window, so the renderer hosts the content in a `Presentation`
  * on a private `VirtualDisplay` of [width] × [height], which an app may create for its own content
- * without a permission. Each [render] composes [value] at [time] on a frame clock of the
- * renderer's own, then measures, lays out and draws the view itself, without waiting for the display.
+ * without a permission, and shows it from the application context, so no activity is needed. Each
+ * [render] composes [value] at [time] on a frame clock of the renderer's own, then measures, lays
+ * out and draws the view itself, without waiting for the display.
  * On Android 14 (API 34) and later the view is recorded into a `RenderNode` that
  * `HardwareBufferRenderer` draws on the GPU into a `HardwareBuffer`; earlier, or where that fails,
  * it is drawn onto a software canvas over a bitmap. Either way one conversion copies the pixels
@@ -470,6 +472,8 @@ private suspend fun awaitFrame() = suspendCancellableCoroutine { continuation ->
 
 /**
  * The window the composition lives in: a Presentation on a private virtual display, with the owners Compose needs.
+ * Before Android 8.0 a Presentation is an application window, which the window manager adds only with an activity's
+ * token, so there it is made a private presentation window, which needs only the display to be the app's own.
  *
  * The composition has a recomposer of its own, on a frame clock [performFrame] drives, as Skiko's scene does, so
  * animations follow the renderer's time rather than the Choreographer's. Its coroutines run on the main thread
@@ -516,6 +520,7 @@ private class Host(context: Context, private val width: Int, private val height:
             // The renderer draws the view itself; the window drawing it too onto the display would only cost time.
             decor.visibility = View.INVISIBLE
         }
+        if (Build.VERSION.SDK_INT < 26) presentation.window?.setType(WindowManager.LayoutParams.TYPE_PRIVATE_PRESENTATION)
         presentation.show()
     }
 
