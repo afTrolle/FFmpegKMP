@@ -13,6 +13,10 @@ import io.github.aftrolle.ffmpegkmp.core.MediaSource
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
@@ -68,6 +72,30 @@ class VideoFrameImageTest {
             frame.toImageBitmap()
             frame.close()
             assertFailsWith<IllegalStateException> { frame.toImageBitmap() }
+        }
+    }
+
+    @Test
+    fun aBitmapGivenBackTakesTheNextFrameOfItsSizeAndFormatInPlace() = runBlocking<Unit> {
+        decoder("cfr-30.mp4", VideoOutput.Memory(FrameFormat.Rgba8)).use { decoder ->
+            val fresh = decoder.frameAt(3.seconds).use(VideoFrame::toImageBitmap).pixels(half = false)
+            val first = decoder.frameAt(1.seconds).use { it.toImageBitmap(null) }
+            val before = first.pixels(half = false)
+            val second = decoder.frameAt(3.seconds).use { it.toImageBitmap(first) }
+            assertSame(first, second, "the same bitmap, written again")
+            assertFalse(before.contentEquals(second.pixels(half = false)), "it shows the new frame")
+            assertContentEquals(fresh, second.pixels(half = false), "as a new bitmap of that frame does")
+        }
+        // A frame of another format does not fit: it gets a bitmap of its own, and the one given stays as it was.
+        decoder("cfr-30.mp4", VideoOutput.Memory(FrameFormat.Rgba8)).use { rgba8 ->
+            decoder("cfr-30.mp4", VideoOutput.Memory(FrameFormat.RgbaF16)).use { f16 ->
+                val small = rgba8.frameAt(1.seconds).use { it.toImageBitmap(null) }
+                val before = small.pixels(half = false)
+                val other = f16.frameAt(3.seconds).use { it.toImageBitmap(small) }
+                assertNotSame(small, other)
+                other.pixels(half = true)
+                assertContentEquals(before, small.pixels(half = false))
+            }
         }
     }
 

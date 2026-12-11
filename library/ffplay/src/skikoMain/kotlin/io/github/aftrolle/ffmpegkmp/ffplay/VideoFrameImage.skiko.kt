@@ -4,6 +4,7 @@ package io.github.aftrolle.ffmpegkmp.ffplay
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -25,6 +26,24 @@ public actual fun VideoFrame.toImageBitmap(): ImageBitmap {
     // Never written again, so Skia may draw its pixels in place rather than from a copy.
     bitmap.pixels.setImmutable()
     return bitmap.image
+}
+
+public actual fun VideoFrame.toImageBitmap(reuse: ImageBitmap?): ImageBitmap {
+    val format = bitmapFormat()
+    val info = ImageInfo(width, height, format.skiaColorType(), ColorAlphaType.UNPREMUL, format.skiaColorSpace())
+    val pixels = reuse?.asSkiaBitmap()?.takeIf { !it.isImmutable && it.holds(info) }
+        // Left mutable, for the next frame to be written into it.
+        ?: return SkiaFrameBitmap(this, format, IntSize(width, height)).image
+    fillBitmap(pixels, info, format)
+    pixels.notifyPixelsChanged()
+    return reuse
+}
+
+/** Whether this bitmap has pixels of [info]'s size, layout and colour, so that a frame converted for [info] fits them. */
+private fun Bitmap.holds(info: ImageInfo): Boolean {
+    val own = imageInfo
+    return !isNull && own.width == info.width && own.height == info.height && own.colorType == info.colorType &&
+        own.colorAlphaType == info.colorAlphaType && own.colorSpace == info.colorSpace
 }
 
 internal actual fun VideoFrame.bitmapFormat(): FrameFormat = imageFormat { it.skiaColorSpace() != null }

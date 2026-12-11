@@ -137,7 +137,7 @@ private fun createGpuBufferVideoDecoder(
         images.close()
         throw failure
     }
-    return GpuBufferVideoDecoder(decoder, images, timeoutMicros)
+    return GpuBufferVideoDecoder(decoder, images, timeoutMicros, frameRing)
 }
 
 private fun attachDecoderSurface(surface: Surface, decoder: ffmpegkmp_video_decoder): Int {

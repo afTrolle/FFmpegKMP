@@ -347,6 +347,48 @@ class FrameImageDeviceTest {
      * of the memory path's, which proves the GPU's sampler keeps the buffer's 10 bits. The tolerance adds the half-float
      * rounding of both values.
      */
+    /**
+     * The same two checks for frames the GPU scaled down first (`GpuBuffers(size)`): a highlight keeps its light, and
+     * the ramp, squeezed to a quarter of its height so that its columns stay, keeps every column within one and a half
+     * PQ codes of the unscaled buffer's mean over the rows it averaged, which proves the scaled buffer holds the
+     * source's 10-bit codes as they were: the half code is the target's rounding of an average of four codes. A code
+     * is the step above the column's, since at black that rounding is most of the light there is.
+     */
+    @Test
+    fun hdr10FramesScaledOnTheGpuKeepTheirHighlightAndTheirTenBitsInEveryColumn() = runBlocking<Unit> {
+        assumeGpuBuffers()
+        assumeHdrGpuCheck()
+        val highlight = drawnOnF16("hdr10-pq-large.mp4", VideoOutput.GpuBuffers(size = FrameSize(160, 96))) { it.half(y = 96, x = 280) }
+        println("FrameImageDeviceTest: HDR10 highlight $highlight through GpuBuffers scaled to 160x96")
+        assertEquals(1000.0 / 203.0, highlight, 0.15)
+        val (scaled, unscaled) = listOf(VideoOutput.GpuBuffers(size = FrameSize(320, 48)), VideoOutput.GpuBuffers()).map { output ->
+            drawnOnF16("hdr10-pq-gradient.mp4", output) { plane ->
+                // Row 96 of the canvas lies between two rows of the scaled frame, which hold the source's rows 92 to 99.
+                val rows = if (output.size == null) 92 until 100 else 96..96
+                DoubleArray(RAMP_STEPS * 3) { rows.sumOf { y -> plane.half(y = y, x = it / 3, channel = it % 3) } / rows.count() }
+            }
+        }
+        var worst = 0.0
+        var worstColumn = 0
+        for (column in 0 until RAMP_STEPS) {
+            val code = 4 * column
+            val tolerance = pqLight(code + 2) - pqLight(code + 1)
+            for (channel in 0 until 3) {
+                val expected = unscaled[column * 3 + channel]
+                val share = abs(scaled[column * 3 + channel] - expected) / (tolerance + abs(expected) / 512)
+                if (share > worst) {
+                    worst = share
+                    worstColumn = column
+                }
+            }
+        }
+        println(
+            "FrameImageDeviceTest: PQ ramp scaled on the GPU, worst column $worstColumn (code ${4 * worstColumn}): " +
+                "${scaled[worstColumn * 3]} scaled, ${unscaled[worstColumn * 3]} unscaled, $worst of one code",
+        )
+        assertTrue(worst <= 1.5, "column $worstColumn is $worst PQ codes from the unscaled buffer")
+    }
+
     @Test
     fun aPqRampInAGpuBufferStaysWithinOnePqCodeOfTheMemoryPathInEveryColumn() = runBlocking<Unit> {
         assumeGpuBuffers()

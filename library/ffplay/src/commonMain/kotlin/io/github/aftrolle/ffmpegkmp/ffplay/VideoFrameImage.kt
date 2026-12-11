@@ -42,12 +42,29 @@ import kotlin.time.Duration.Companion.seconds
  *   HDR as the canvas and window decide, as [FFplaySurface] shows the video.
  *
  * Each call allocates a bitmap, which only the garbage collector frees. To draw a source frame
- * after frame, a [FrameImage] reuses one.
+ * after frame, a [FrameImage] reuses one, and so does [toImageBitmap] given the bitmap to reuse.
  *
  * Throws [IllegalStateException] for a frame without CPU-visible pixels, such as one in GPU
  * memory, or a closed one.
  */
 public expect fun VideoFrame.toImageBitmap(): ImageBitmap
+
+/**
+ * [toImageBitmap] into [reuse] where it can hold this frame: a bitmap an earlier call of this
+ * function returned for a frame of this size and format. The frame is then converted straight into
+ * its pixels, [reuse] is returned and nothing is allocated; otherwise, and for null, the result is
+ * a new bitmap, which a later call can reuse. So `image = frame.toImageBitmap(image)` draws a
+ * source frame after frame in one bitmap, allocating again only when the frames' size or format
+ * changes.
+ *
+ * The pixels of [reuse] are overwritten in place, on the calling thread: call it only once nothing
+ * draws [reuse] any more, or keep two bitmaps and write the one that is not on screen, as a
+ * [FrameImage] does. Whatever drew [reuse] before shows the new frame the next time it draws.
+ *
+ * A bitmap the function without an argument returned is reused on Android only: Skia's is
+ * immutable. In the browser the reused bitmap takes the frame's own pixels, as a new one does.
+ */
+public expect fun VideoFrame.toImageBitmap(reuse: ImageBitmap?): ImageBitmap
 
 /**
  * The frame [VideoDecoder.extractFrame] gives at [position], as an image Compose draws in the

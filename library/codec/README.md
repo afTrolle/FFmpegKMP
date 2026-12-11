@@ -212,8 +212,9 @@ blocked in; elsewhere such a read has to return on its own first.
   decoded ahead at the old size. The decoder frees the old size's ring, so a decoder resized again
   and again holds one size's frames, and a resize back allocates again. It throws
   `UnsupportedOperationException` in the browser, which does not resize yet. On a `GpuBuffers`
-  decoder it scales the frames that come in memory, a software decoder's, into
-  `GpuBuffers(memory)`'s format; MediaCodec's frames the GPU scales as it draws them.
+  decoder it scales the frames the decoder hands out, whichever decoder took the source: MediaCodec's
+  on the GPU, as `GpuBuffers(size = ...)` does, and a software decoder's in memory, into
+  `GpuBuffers(memory)`'s format.
 
   ```kotlin
   // A tile that grows while the decoder stays open.
@@ -245,6 +246,35 @@ blocked in; elsewhere such a read has to return on its own first.
   its PQ or HLG codes, which ffplay's `FrameImage` draws as linear light. Sources no MediaCodec
   decoder takes under `AUTO` come in memory as decoded and `decoderKind` reports `SOFTWARE`. Elsewhere, and before Android 14, `open` fails
   with an `IllegalArgumentException`.
+- `VideoOutput.GpuBuffers(memory, size)` scales MediaCodec's frames down on the GPU, for a clip drawn
+  smaller than its source. A hardware bitmap is drawn with one bilinear sample and no mipmaps, so a
+  1080p frame drawn 270 pixels wide reads two of every four source pixels along each axis and skips
+  the rest: fine detail shimmers from frame to frame. With a `size`, each frame is drawn once more on
+  the GPU, by HWUI through a shader that averages one bilinear sample for every two source pixels a
+  target pixel covers along each axis, each between the two it reads (at most 8, which still reads
+  every pixel down to a sixteenth of the source's size), into a buffer of that size: `RGBA_8888`, or `RGBA_1010102` for a source
+  deeper than 8 bits. Nothing is read into memory. The frame is that buffer, which the picture
+  fills: its `width` and `height` are `size`, its `hardwareBufferCrop` the whole buffer, and its
+  `sampleAspectRatio` the one that keeps the source's display aspect. It holds what MediaCodec's
+  buffer holds, an SDR frame's codes in its own primaries and a PQ or HLG frame's PQ or HLG codes
+  (averaged as codes, as the memory frames' scaler averages them), so whatever wraps and draws
+  MediaCodec's buffer draws this one the same way. The scaled buffers are a ring of the decoder's
+  own, as large as `ringSize`, with the same rule: the decoder keeps the latest, and a `frameAt`
+  that needs a new one while the caller holds them all fails with an `IllegalStateException`.
+  MediaCodec gets each of its own buffers back as soon as the next frame is taken. `resize` changes
+  the size, or with `null` goes back to MediaCodec's buffers, on the open decoder, and scales the
+  current frame again without decoding: the size can follow the place a clip is drawn in, read
+  from `decoder.info` after opening, with no second open. Frames in memory, from a software
+  decoder, follow `memory` and `resize`, not `size`. On a Galaxy S25 a 4K H.264 frame scaled to
+  960x540 or 480x270 takes as long as the unscaled one, about 4.6 ms with its decode; a 4K 10-bit
+  HEVC frame takes 5 to 6 ms where the unscaled one takes 3, and 12 to 21 ms decoded and scaled in
+  memory, which for 10 bits is a software decode.
+
+  ```kotlin
+  // One open, whichever decoder takes the clip; its frames come at the size they are drawn at.
+  val decoder = VideoDecoder.open(source, VideoOutput.GpuBuffers(VideoOutput.Memory(FrameFormat.Rgba8)))
+  decoder.resize(FrameSize(drawn.width, drawn.height))
+  ```
 
 ```kotlin
 VideoDecoder.open(MediaSource("clip.mp4")).use { decoder ->
@@ -533,6 +563,8 @@ run on `iosSimulatorArm64Test` and `macosArm64Test`. The Android Memory, GpuBuff
 are device tests (`./gradlew :library:codec:connectedAndroidDeviceTest`). The MediaCodec checks need
 a real device: the emulator's decoders reject FFmpeg's input, and there the GpuBuffers tests are
 skipped.
+`GpuFrameScaleCostDeviceTest` measures a 4K frame's cost unscaled, scaled on the GPU, and scaled in
+memory, over the same clips, with `gpuScaleCost=true`.
 `ParallelDecoderBudgetDeviceTest` measures several 4K software decoders at once on a phone, over a
 clip that `scripts/generate-budget-clip.sh` makes, since it is too large to commit; it takes about
 ten minutes, so it runs only with the `parallelBudget=true` instrumentation argument (see the test

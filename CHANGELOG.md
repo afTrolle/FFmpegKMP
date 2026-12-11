@@ -10,6 +10,24 @@ may break the public API; every break is listed here with a migration note.
 
 ### Added
 
+- `VideoOutput.GpuBuffers(memory, size)` (codec, Android 14+): with a `size`, the GPU scales each of
+  MediaCodec's frames down to it and the frame is that scaled buffer, so a clip drawn far below its
+  source's size no longer aliases. A hardware bitmap draws with one bilinear sample and no mipmaps,
+  which skips most of a picture drawn at a quarter of its size or less; the scaled frame is the
+  average of every source pixel each of its pixels covers, up to 16 along each axis, made in one HWUI
+  pass through a shader with no pixel read into memory: on a Galaxy S25 at no measurable cost for 4K
+  H.264, and 2 to 3 ms a frame for 4K 10-bit HEVC. The buffers are `RGBA_8888`, or
+  `RGBA_1010102` for sources deeper than 8 bits, from a ring of the decoder's own, as large as its
+  `ringSize`, and hold what MediaCodec's buffer holds: an SDR frame's codes in its own primaries, a PQ
+  or HLG frame's codes, so they are wrapped and drawn the same way, by `FrameImage` too. The frame
+  reports the scaled size, a crop that is the whole buffer, and the sample aspect ratio that keeps the
+  display aspect. `size` is null by default: MediaCodec's buffers as they are, with no copy. Existing
+  source compiles as it is; JVM and Android code compiled against 0.6.4 that makes or copies a
+  `GpuBuffers` needs compiling again, since its constructor took one parameter.
+- `VideoFrame.toImageBitmap(reuse)` (ffplay): converts the frame into `reuse` where that is a bitmap
+  an earlier call returned for a frame of the same size and format, and returns it; otherwise a new
+  bitmap. `image = frame.toImageBitmap(image)` draws frame after frame in one bitmap instead of
+  allocating one a frame for the garbage collector.
 - `FFmpegKmp.configure(FFmpegKmpConfig(...))` (core): sets up the native runtime before its first use.
   `processMemoryLimit` and `nativeMemoryLimit`, as `MemoryLimit.Default`, `None` or `Bytes(n)`, are
   JavaCPP's `maxPhysicalBytes` and `maxBytes` on JVM and Android; iOS and the browser have none.
@@ -37,6 +55,11 @@ may break the public API; every break is listed here with a migration note.
 
 ### Changed
 
+- `VideoDecoder.resize` on a `GpuBuffers` decoder that decodes in hardware now sets the size of its GPU
+  frames, as `GpuBuffers(size = ...)` does at open, where it used to leave them at the source's size;
+  on one that decodes in software it scales the frames in memory as before. One call so sizes a clip's
+  frames whichever decoder took it. A caller that relied on a hardware decoder's frames staying at the
+  source's size after `resize` should not call it, or call `resize(null)`.
 - On Android the native runtime no longer limits the process's physical memory unless the app sets
   `org.bytedeco.javacpp.maxPhysicalBytes` or a `processMemoryLimit`. JavaCPP's default, four times
   the Java heap, stopped a few 4K decoders with garbage collections that cannot free their memory.
@@ -65,6 +88,9 @@ may break the public API; every break is listed here with a migration note.
 
 ### Fixed
 
+- Android: `FrameImage` drawing a PQ frame that lies in an RGBA buffer, as a frame scaled on the GPU
+  does, came out in some thirty steps of light and up to ten 10-bit codes dark on a Galaxy S25, whose
+  GPU worked PQ's curve out in half floats for such a buffer. The shader now keeps full floats.
 - Android: `ComposeFrameRenderer` drawing into an HDR track's input surface floored the canvas's light
   at zero before the matrix to BT.2020, so a colour outside sRGB, which is negative there, was pulled
   to sRGB's gamut and, when bright, clipped towards yellow or white. The floor now follows the matrix,
@@ -117,6 +143,9 @@ may break the public API; every break is listed here with a migration note.
 
 ### Fixed
 
+- Android: `FrameImage` drawing a PQ frame that lies in an RGBA buffer, as a frame scaled on the GPU
+  does, came out in some thirty steps of light and up to ten 10-bit codes dark on a Galaxy S25, whose
+  GPU worked PQ's curve out in half floats for such a buffer. The shader now keeps full floats.
 - The hardware Canvas's PQ and HLG frames no longer draw dark and dull in a wide-gamut or HDR window
   (`Window.colorMode` `COLOR_MODE_WIDE_COLOR_GAMUT` or `COLOR_MODE_HDR`). HWUI draws such a window in
   Display P3 or extended linear sRGB, and the GPU shaders took their samples and output as sRGB codes.
@@ -322,6 +351,9 @@ may break the public API; every break is listed here with a migration note.
 
 ### Fixed
 
+- Android: `FrameImage` drawing a PQ frame that lies in an RGBA buffer, as a frame scaled on the GPU
+  does, came out in some thirty steps of light and up to ten 10-bit codes dark on a Galaxy S25, whose
+  GPU worked PQ's curve out in half floats for such a buffer. The shader now keeps full floats.
 - `MediaWriter`: a track on Android's software H.264 encoder,
   `NamedCodec("h264_mediacodec", mapOf("codec_name" to "c2.android.avc.encoder"))`, timed out with
   "it took input without giving output": FFmpeg makes a MediaCodec encoder's global header with a
