@@ -291,7 +291,8 @@ software frames on it and MediaCodec can no longer connect to it; a new Surface 
 `toImageBitmap` allocates a bitmap for every frame, which only the garbage collector frees: four
 4K sources leave about 130 MB behind them each tick in SDR, and 265 MB in HDR. Given the bitmap of
 the frame before, `image = frame.toImageBitmap(image)`, it converts into that one in place and
-allocates only when the frames' size or format changes; the caller sees to it that nothing still
+allocates only when the frames' size or format changes (on Skia's platforms that saves the bitmap,
+while Skia still draws a bitmap that can be written from a copy it makes of each frame); the caller sees to it that nothing still
 draws the bitmap it gives back. A `FrameImage` does that itself: it
 keeps one source's frames in two bitmaps instead, and draws them upright:
 

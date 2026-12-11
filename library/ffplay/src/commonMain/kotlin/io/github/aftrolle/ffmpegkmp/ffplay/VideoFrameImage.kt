@@ -62,7 +62,9 @@ public expect fun VideoFrame.toImageBitmap(): ImageBitmap
  * [FrameImage] does. Whatever drew [reuse] before shows the new frame the next time it draws.
  *
  * A bitmap the function without an argument returned is reused on Android only: Skia's is
- * immutable. In the browser the reused bitmap takes the frame's own pixels, as a new one does.
+ * immutable, which lets Skia draw its pixels in place. A bitmap this function returns can be
+ * written again, so Skia draws it from a copy it makes of each frame: there the reuse saves the
+ * bitmap, not that copy. In the browser the reused bitmap takes the frame's own pixels, as a new one does.
  */
 public expect fun VideoFrame.toImageBitmap(reuse: ImageBitmap?): ImageBitmap
 

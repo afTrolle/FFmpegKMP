@@ -265,7 +265,9 @@ blocked in; elsewhere such a read has to return on its own first.
   the size, or with `null` goes back to MediaCodec's buffers, on the open decoder, and scales the
   current frame again without decoding: the size can follow the place a clip is drawn in, read
   from `decoder.info` after opening, with no second open. Frames in memory, from a software
-  decoder, follow `memory` and `resize`, not `size`. On a Galaxy S25 a 4K H.264 frame scaled to
+  decoder, follow `memory` and `resize`, not `size`. A size that is not below the source's on
+  either axis would only copy the frame, so that frame stays MediaCodec's buffer at the source's
+  size, and the ring is freed whenever frames go back to MediaCodec's buffers. On a Galaxy S25 a 4K H.264 frame scaled to
   960x540 or 480x270 takes as long as the unscaled one, about 4.6 ms with its decode; a 4K 10-bit
   HEVC frame takes 5 to 6 ms where the unscaled one takes 3, and 12 to 21 ms decoded and scaled in
   memory, which for 10 bits is a software decode.

@@ -43,6 +43,7 @@ internal class GpuBufferVideoDecoder(
     /** [latest] scaled to [scaledSize], while the frames are handed out at that size. */
     private var scaled: NativeGpuBuffer? = null
     private var scaledSize = 0L
+    @Volatile
     private var scaler: GpuFrameScaler? = null
     private var colorTransfer = 0
     private var colorPrimaries = AVCOL_PRI_BT709
@@ -71,7 +72,8 @@ internal class GpuBufferVideoDecoder(
         interrupted = false
         val frame = decoder.frameAt(positionNanos)
         if (frame.frame != null) return frame
-        val size = gpuSize
+        // A size that is not below the source's on either axis would only copy the frame: it stays MediaCodec's buffer.
+        val size = gpuSize.takeUnless { (it ushr 32).toInt() >= frame.width && it.toInt() >= frame.height } ?: 0L
         val gpu = buffer(frame, size, deadline)
         if (size == 0L) {
             return NativeDecodedFrame(
@@ -129,6 +131,7 @@ internal class GpuBufferVideoDecoder(
             latest?.release()
             latest = null
             scaler?.close()
+            scaler = null
         }
         images.close()
     }
@@ -150,7 +153,14 @@ internal class GpuBufferVideoDecoder(
             latestSerial = frame.serial
         }
         val image = checkNotNull(latest)
-        if (size == 0L) return image.retain()
+        if (size == 0L) {
+            // Frames are no longer scaled: the ring goes, and the targets still handed out as they are released.
+            scaled?.release()
+            scaled = null
+            scaler?.close()
+            scaler = null
+            return image.retain()
+        }
         if (scaled == null || scaledSize != size) {
             scaled?.release()
             scaled = null

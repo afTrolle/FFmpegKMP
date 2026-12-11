@@ -126,7 +126,9 @@ public sealed interface VideoOutput {
      * source's display aspect, as a frame scaled in memory does, and any size is allowed, odd ones
      * included. The ring is as large as the decoder's, and MediaCodec gets each of its own buffers
      * back as soon as the next frame is taken. Null, the default, hands out MediaCodec's buffers
-     * as they are, with no copy. [VideoDecoder.resize] changes it on the open decoder.
+     * as they are, with no copy, and so does a size that is not below the source's on either axis,
+     * which would only copy the frame: such a frame keeps the source's size. Going back to
+     * MediaCodec's buffers frees the ring. [VideoDecoder.resize] changes it on the open decoder.
      *
      * Where no hardware decoder takes the source under [CodecPreference.AUTO], frames come in
      * memory instead, as [memory] says, and [VideoDecoder.decoderKind] reports

@@ -21,7 +21,8 @@ may break the public API; every break is listed here with a migration note.
   `ringSize`, and hold what MediaCodec's buffer holds: an SDR frame's codes in its own primaries, a PQ
   or HLG frame's codes, so they are wrapped and drawn the same way, by `FrameImage` too. The frame
   reports the scaled size, a crop that is the whole buffer, and the sample aspect ratio that keeps the
-  display aspect. `size` is null by default: MediaCodec's buffers as they are, with no copy. Existing
+  display aspect. `size` is null by default: MediaCodec's buffers as they are, with no copy, which a
+  size not below the source's on either axis gets too. Existing
   source compiles as it is; JVM and Android code compiled against 0.6.4 that makes or copies a
   `GpuBuffers` needs compiling again, since its constructor took one parameter.
 - `VideoFrame.toImageBitmap(reuse)` (ffplay): converts the frame into `reuse` where that is a bitmap

@@ -86,9 +86,25 @@ class VideoDecoderGpuBuffersDeviceTest {
                 assertEquals(31.0 / 63.0, frame.sampleAspectRatio, 1e-9)
             }
             decoder.resize(null)
-            decoder.frameAt(1.seconds).use { frame ->
+            val own = decoder.frameAt(1.seconds).use { frame ->
                 assertEquals(128 to 128, frame.width to frame.height)
                 assertEquals(1.0, frame.sampleAspectRatio)
+                assertNotNull(frame.hardwareBuffer).format
+            }
+            // A size that is not below the source's would only copy the frame: it stays MediaCodec's buffer.
+            for (size in listOf(FrameSize(128, 128), FrameSize(256, 300))) {
+                decoder.resize(size)
+                decoder.frameAt(1.seconds).use { frame ->
+                    assertEquals(128 to 128, frame.width to frame.height, "$size")
+                    assertEquals(own, assertNotNull(frame.hardwareBuffer).format, "MediaCodec's buffer, not a scaled one, at $size")
+                    assertEquals(1.0, frame.sampleAspectRatio)
+                }
+            }
+            // The ring was freed with the size; a new one scales again.
+            decoder.resize(FrameSize(64, 64))
+            decoder.frameAt(1.seconds).use { frame ->
+                assertEquals(64 to 64, frame.width to frame.height)
+                assertEquals(HardwareBuffer.RGBA_8888, assertNotNull(frame.hardwareBuffer).format)
             }
         }
     }
