@@ -7,6 +7,7 @@ import android.graphics.ColorSpace
 import androidx.compose.ui.graphics.asAndroidBitmap
 import io.github.aftrolle.ffmpegkmp.codec.CodecPreference
 import io.github.aftrolle.ffmpegkmp.codec.FrameFormat
+import io.github.aftrolle.ffmpegkmp.codec.FrameSize
 import io.github.aftrolle.ffmpegkmp.codec.VideoDecoder
 import io.github.aftrolle.ffmpegkmp.codec.VideoOutput
 import io.github.aftrolle.ffmpegkmp.core.CommandIo
@@ -16,6 +17,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
@@ -61,6 +64,45 @@ class VideoFrameImageDeviceTest {
             val left = bitmap.getPixel(12, 32) and 0xff
             val right = bitmap.getPixel(84, 32) and 0xff
             assertTrue(right in (left + 1)..255, "Tone mapped highlight $right should stay above $left")
+        }
+    }
+
+    @Test
+    fun aBitmapGivenBackTakesTheNextFrameOfItsSizeAndFormatInPlace() = runBlocking<Unit> {
+        open("cfr-30.mp4", VideoOutput.Memory(FrameFormat.Rgba8)).use { decoder ->
+            // One from the function without an argument is reused too.
+            val first = decoder.frameAt(1.seconds).use { it.toImageBitmap() }
+            assertEquals(30, first.asAndroidBitmap().number())
+            val generation = first.asAndroidBitmap().generationId
+            val second = decoder.frameAt(45.seconds / 30).use { it.toImageBitmap(first) }
+            assertSame(first, second, "the same bitmap, written again")
+            assertEquals(45, second.asAndroidBitmap().number())
+            assertTrue(second.asAndroidBitmap().generationId != generation, "a new generation, for the renderer to upload it again")
+            assertSame(first, decoder.frameAt(149.seconds / 30).use { it.toImageBitmap(second) })
+            assertEquals(149, first.asAndroidBitmap().number())
+        }
+        // A frame of another format or size does not fit: it gets a bitmap of its own, and the one given stays as it was.
+        val rgba8 = open("cfr-30.mp4", VideoOutput.Memory(FrameFormat.Rgba8)).use { decoder -> decoder.frameAt(1.seconds).use { it.toImageBitmap(null) } }
+        open("cfr-30.mp4", VideoOutput.Memory(FrameFormat.RgbaF16)).use { decoder ->
+            val f16 = decoder.frameAt(2.seconds).use { it.toImageBitmap(rgba8) }
+            assertNotSame(rgba8, f16)
+            assertEquals(Bitmap.Config.RGBA_F16, f16.asAndroidBitmap().config)
+            assertSame(f16, decoder.frameAt(3.seconds).use { it.toImageBitmap(f16) })
+        }
+        open("cfr-30.mp4", VideoOutput.Memory(FrameFormat.Rgba8, FrameSize(48, 32))).use { decoder ->
+            val small = decoder.frameAt(2.seconds).use { it.toImageBitmap(rgba8) }
+            assertNotSame(rgba8, small)
+            assertEquals(48 to 32, small.width to small.height)
+        }
+        assertEquals(30, rgba8.asAndroidBitmap().number())
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return@runBlocking
+        // A PQ frame keeps its codes in a tagged 10-bit bitmap, which the next PQ frame reuses and an HLG one does not.
+        open("hdr10-pq.mp4", VideoOutput.Memory()).use { decoder ->
+            val pq = decoder.frameAt(0.5.seconds).use { it.toImageBitmap(rgba8) }
+            assertEquals(Bitmap.Config.RGBA_1010102, pq.asAndroidBitmap().config)
+            assertSame(pq, decoder.frameAt(1.seconds).use { it.toImageBitmap(pq) })
+            assertEquals(pqCode(1000.0).toDouble(), pq.asAndroidBitmap().codes().red(84, 32).toDouble(), 2.0)
+            open("hlg.mp4", VideoOutput.Memory()).use { hlg -> assertNotSame(pq, hlg.frameAt(0.5.seconds).use { it.toImageBitmap(pq) }) }
         }
     }
 

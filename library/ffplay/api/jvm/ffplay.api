@@ -318,5 +318,6 @@ public final class io/github/aftrolle/ffmpegkmp/ffplay/VideoFrameImageKt {
 
 public final class io/github/aftrolle/ffmpegkmp/ffplay/VideoFrameImage_skikoKt {
 	public static final fun toImageBitmap (Lio/github/aftrolle/ffmpegkmp/codec/VideoFrame;)Landroidx/compose/ui/graphics/ImageBitmap;
+	public static final fun toImageBitmap (Lio/github/aftrolle/ffmpegkmp/codec/VideoFrame;Landroidx/compose/ui/graphics/ImageBitmap;)Landroidx/compose/ui/graphics/ImageBitmap;
 }
 

@@ -46,8 +46,9 @@ None of that is needed now:
   ```
 
   The decoder frees the old size's frames, so resizing often holds one size's
-  ring and the frames the app still has. `resize` throws for
-  `VideoOutput.GpuBuffers`, whose frames the GPU scales as it draws them.
+  ring and the frames the app still has. On a
+  `VideoOutput.GpuBuffers` decoder it scales MediaCodec's frames on the GPU and a
+  software decoder's in memory.
 - **The settle delay.** The HDR gamut mapping is sampled once per pair of
   primaries and kept for the process, so the first frame at a new size costs
   about what any other frame costs (5.3 ms against 367 ms for 1080p on a desktop

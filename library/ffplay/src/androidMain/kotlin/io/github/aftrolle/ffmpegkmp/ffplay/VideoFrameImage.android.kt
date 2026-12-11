@@ -42,6 +42,13 @@ import io.github.aftrolle.ffmpegkmp.codec.hardwareBuffer
 
 public actual fun VideoFrame.toImageBitmap(): ImageBitmap = toFrameBitmap(bitmapFormat(), IntSize(width, height)).image
 
+public actual fun VideoFrame.toImageBitmap(reuse: ImageBitmap?): ImageBitmap {
+    val format = bitmapFormat()
+    val bitmap = reuse?.asAndroidBitmap()?.takeIf { it.holdsFrames(format, width, height) } ?: return toImageBitmap()
+    useNative { native -> convertIntoBitmap(checkNotNull(native) { "The frame has no pixels: $this" }, bitmap) }
+    return reuse
+}
+
 internal actual fun VideoFrame.bitmapFormat(): FrameFormat = format?.color?.hdrBitmapFormat() ?: sdrBitmapFormat()
 
 internal actual fun FrameColor.displayFormat(): FrameFormat = hdrBitmapFormat() ?: FrameFormat.Rgba8
@@ -172,7 +179,12 @@ private fun DrawScope.drawCodedRect(
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private object CodedShaders {
     private val hlg = mapOf(ColorTransfer.PQ to 0f, ColorTransfer.HLG to 1f)
-    private val byTransfer = hlg.mapValues { (_, hlg) -> RuntimeShader(CODED_IMAGE_SHADER).apply { setFloatUniform("hlg", hlg) } }
+    private val byTransfer = hlg.mapValues { (_, hlg) ->
+        RuntimeShader(CODED_IMAGE_SHADER).apply {
+            setFloatUniform("hlg", hlg)
+            setFloatUniform("one", 1f)
+        }
+    }
     fun getValue(transfer: ColorTransfer): RuntimeShader = byTransfer.getValue(transfer)
 }
 
@@ -182,7 +194,10 @@ private object CodedShaders {
  * CPU converter makes of the same frame, handed to the canvas with `fromLinearSrgb`. HLG takes
  * BT.2100's OOTF for a 1000-nit display. The matrix is BT.2020 to BT.709 primaries; negative results
  * are out-of-gamut colours, which a wide or extended-range canvas keeps. `origin` and `scale` map the
- * draw's coordinates into the image, and `crop` holds the sampling to the picture.
+ * draw's coordinates into the image, and `crop` holds the sampling to the picture. `one` is 1: PQ's
+ * 78.84th root needs full floats, and a GPU (Adreno 830) that works in half floats on what it reads
+ * from an RGBA buffer, as a frame scaled on the GPU lies in, which leaves some thirty steps of the
+ * signal, keeps full floats for a product with a uniform.
  */
 private val CODED_IMAGE_SHADER = """
 uniform shader image;
@@ -190,10 +205,11 @@ uniform float2 origin;
 uniform float2 scale;
 uniform float4 crop;
 uniform float hlg;
+uniform float one;
 
 half4 main(float2 coord) {
     float2 at = clamp(coord * scale + origin, crop.xy + 0.5, crop.zw - 0.5);
-    float3 code = clamp(float3(toLinearSrgb(image.eval(at).rgb)), 0.0, 1.0);
+    float3 code = clamp(float3(toLinearSrgb(image.eval(at).rgb)) * one, 0.0, 1.0);
     float3 light;
     if (hlg > 0.5) {
         float3 scene = mix(code * code / 3.0, (exp((code - 0.55991073) / 0.17883277) + 0.28466892) / 12.0, step(float3(0.5), code));
@@ -245,4 +261,21 @@ private class AndroidFrameBitmap(frame: VideoFrame, override val format: FrameFo
     }
 
     override fun close() = bitmap.recycle()
+}
+
+/**
+ * Whether this bitmap is one [AndroidFrameBitmap] makes for a [width] × [height] frame of [format],
+ * so that such a frame converts into its pixels: mutable, of that size, and of the configuration
+ * and colour space the conversion reads the format from.
+ */
+private fun Bitmap.holdsFrames(format: FrameFormat, width: Int, height: Int): Boolean {
+    if (isRecycled || !isMutable || this.width != width || this.height != height) return false
+    return when {
+        format.color.isHdr -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            config == Bitmap.Config.RGBA_1010102 && colorSpace == hdrColorSpace(format.color.transfer)
+        format == FrameFormat.RgbaF16 -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            config == Bitmap.Config.RGBA_F16 && colorSpace == ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB)
+        else -> config == Bitmap.Config.ARGB_8888 &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || colorSpace == ColorSpace.get(ColorSpace.Named.SRGB))
+    }
 }

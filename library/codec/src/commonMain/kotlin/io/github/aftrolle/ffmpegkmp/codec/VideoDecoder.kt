@@ -115,10 +115,38 @@ public sealed interface VideoOutput {
      *
      * Where no hardware decoder takes the source under [CodecPreference.AUTO], frames come in
      * memory instead, as [memory] says, and [VideoDecoder.decoderKind] reports
-     * [DecoderKind.SOFTWARE]: as decoded by default, or converted and scaled as with [Memory], which
-     * [VideoDecoder.resize] changes. MediaCodec's frames keep their own size. Elsewhere and on earlier Android
-     * versions, [VideoDecoder.open] fails with [IllegalArgumentException]; the browser fails it with
-     * a [VideoDecodingException].
+     * [DecoderKind.SOFTWARE]: as decoded by default, or converted and scaled as with [Memory].
+     * Elsewhere and on earlier Android versions, [VideoDecoder.open] fails with
+     * [IllegalArgumentException]; the browser fails it with a [VideoDecodingException].
+     *
+     * [memory]'s size is the size of the frames whichever decoder takes the source, so a clip's
+     * frames come at one size on every device. With one, the GPU scales each of MediaCodec's frames
+     * down to it, into a buffer of a ring of the decoder's own, and the frame is that buffer:
+     * `RGBA_8888`, or `RGBA_1010102` for a source deeper than 8 bits, at that size, which the
+     * picture fills. Drawing a hardware bitmap takes one bilinear sample of it, which skips most of
+     * a picture drawn far below its size and shimmers; the scaled frame is the average of every
+     * source pixel a pixel of it covers, up to sixteen along each axis, so drawn at about its size
+     * it does not alias. A frame still has no pixels in memory and costs no read from the GPU, only
+     * one more pass on it, into a buffer the ring reuses. Its colour is the source's as before: an
+     * SDR frame's codes in its own primaries, and a PQ or HLG frame's PQ or HLG codes in 10 bits,
+     * averaged as codes, so it is wrapped and drawn exactly as MediaCodec's buffer is. It reports
+     * the sample aspect ratio that keeps the source's display aspect, as a frame scaled in memory
+     * does. The ring is as large as the decoder's, and MediaCodec gets each of its own buffers back
+     * as soon as the next frame is taken. With no size, the default, MediaCodec's buffers are
+     * handed out as they are, with no copy, and so they are with a size that is not below the
+     * source's on either axis, which would only copy the frame: such a frame keeps the source's
+     * size. Going back to MediaCodec's buffers frees the ring. At [VideoDecoder.open] the size is
+     * one [Memory] takes, since the software decoder may be the one to use it: it needs a format,
+     * and is even for the 4:2:0 layouts. [VideoDecoder.resize] changes it on the open decoder,
+     * where a hardware decoder's GPU frames take any size.
+     *
+     * That pass is drawn by HWUI, on the process's one render thread: the thread that draws the
+     * app's windows, and every other decoder's scaled frames. The decoder's thread waits for it, so
+     * a busy render thread delays the frame, and each pass takes the render thread from the UI's
+     * own frames for as long as it lasts. Alone a pass adds 0 to 3 ms to a 4K frame on a Galaxy
+     * S25; with four decoders next to a list scrolling at 120 Hz a `frameAt` took 16 to 18 ms at
+     * the median where an unscaled one took 2.5, and the window's slowest frames took about twice
+     * as long for H.264 (the codec README has the figures).
      */
     public data class GpuBuffers(val memory: Memory = Memory()) : VideoOutput
 }
@@ -174,8 +202,8 @@ public class VideoDecoder private constructor(
 ) : AutoCloseable {
     /**
      * The source's coded size, rotation, sample aspect ratio, bit depth, colour and HDR metadata.
-     * Frames come at [VideoOutput.Memory.size] instead when the output has one, or at the size
-     * last given to [resize].
+     * Frames come at [VideoOutput.Memory.size] instead when the output has one, or at the size last
+     * given to [resize].
      */
     public val info: VideoInfo = stream.info.toPublicVideoInfo()
 
@@ -213,10 +241,17 @@ public class VideoDecoder private constructor(
     /**
      * Changes the size of the frames the decoder hands out from now on, as if it had been opened
      * with `VideoOutput.Memory(format, size)`: null is the source's own size. For
-     * [VideoOutput.GpuBuffers] it is the size of the frames that come in memory, with
-     * [VideoOutput.GpuBuffers.memory]'s format; MediaCodec's GPU frames are not scaled. The frame [frameAt]
+     * [VideoOutput.GpuBuffers] it is the size of the frames the decoder hands out, whichever
+     * decoder took the source: MediaCodec's GPU frames, scaled down on the GPU as
+     * [VideoOutput.GpuBuffers] says, or the software decoder's frames in memory, with
+     * [VideoOutput.GpuBuffers.memory]'s format. So one call sizes a clip's frames for the place
+     * they are drawn in, without asking which decoder opened. A size below the source's then costs
+     * each of MediaCodec's frames a pass on HWUI's render thread, the one the app's windows are
+     * drawn on (see [VideoOutput.GpuBuffers]); null, or a size not below the source's, costs none.
+     * The frame [frameAt]
      * returns next, the same position included, comes at the new size and is the same, byte for
-     * byte, as a decoder opened at that size returns. Frames are converted as they are handed out,
+     * byte for a frame in memory, as a decoder opened at that size returns. Frames are converted
+     * or scaled as they are handed out,
      * so this decodes nothing and does not seek: the decoder's current frame is converted again.
      * Frames handed out before keep their size and pixels until they close, and [frames] may still
      * deliver the one frame it decoded ahead at the old size.
@@ -229,10 +264,14 @@ public class VideoDecoder private constructor(
      * safe between the emissions of a [frames] collection; one cancelled once the decoder's thread
      * has taken it may still have changed the size. Throws [IllegalArgumentException] for a
      * size [VideoOutput.Memory] rejects with the decoder's format: any size without a format, and
-     * an odd one for the 4:2:0 layouts. Throws [UnsupportedOperationException] in the browser,
-     * which does not resize an open decoder yet.
+     * an odd one for the 4:2:0 layouts; GPU frames take any size. Throws
+     * [UnsupportedOperationException] in the browser, which does not resize an open decoder yet.
      */
     public suspend fun resize(size: FrameSize?) {
+        if (output is VideoOutput.GpuBuffers && decoderKind == DecoderKind.HARDWARE) {
+            call("resize frames to ${size ?: "the source's size"}") { native.setGpuSize(size?.width ?: 0, size?.height ?: 0) }
+            return
+        }
         val memory = output.memory
         // The same rules as opening at that size.
         VideoOutput.Memory(memory.format, size)
@@ -409,7 +448,8 @@ public class VideoDecoder private constructor(
          * frame thread holds one decoded picture. Frames are converted with as many threads.
          * Frames and positions are the same for every choice. [ringSize] is how many of the
          * decoder's frames the caller may hold at once, at least 2 (the "ring of three" below is
-         * this many); each costs a frame's memory or, for [VideoOutput.GpuBuffers], a GPU buffer.
+         * this many); each costs a frame's memory or, for [VideoOutput.GpuBuffers], a GPU buffer,
+         * and when its frames are scaled a scaled one besides.
          * The browser keeps 3. [timeout] bounds this call
          * and every [seekTo] and [frameAt] of the decoder; [Duration.INFINITE] waits indefinitely.
          * When [decoder] is AUTO and the hardware decoder stalls, the software fallback gets a
@@ -467,7 +507,11 @@ public class VideoDecoder private constructor(
                 }
             }
             try {
-                val stream = thread.within(native, timeout, action) { native.start() }
+                val stream = thread.within(native, timeout, action) {
+                    // The software decoder's frames got the size above; this is MediaCodec's.
+                    (output as? VideoOutput.GpuBuffers)?.memory?.size?.let { native.setGpuSize(it.width, it.height) }
+                    native.start()
+                }
                 return VideoDecoder(native, output, stream, thread, timeout)
             } catch (failure: Throwable) {
                 thread.release(native)

@@ -212,8 +212,9 @@ blocked in; elsewhere such a read has to return on its own first.
   decoded ahead at the old size. The decoder frees the old size's ring, so a decoder resized again
   and again holds one size's frames, and a resize back allocates again. It throws
   `UnsupportedOperationException` in the browser, which does not resize yet. On a `GpuBuffers`
-  decoder it scales the frames that come in memory, a software decoder's, into
-  `GpuBuffers(memory)`'s format; MediaCodec's frames the GPU scales as it draws them.
+  decoder it scales the frames the decoder hands out, whichever decoder took the source: MediaCodec's
+  on the GPU, as `GpuBuffers(Memory(format, size))` does, and a software decoder's in memory, into
+  `GpuBuffers(memory)`'s format.
 
   ```kotlin
   // A tile that grows while the decoder stays open.
@@ -245,6 +246,51 @@ blocked in; elsewhere such a read has to return on its own first.
   its PQ or HLG codes, which ffplay's `FrameImage` draws as linear light. Sources no MediaCodec
   decoder takes under `AUTO` come in memory as decoded and `decoderKind` reports `SOFTWARE`. Elsewhere, and before Android 14, `open` fails
   with an `IllegalArgumentException`.
+- `VideoOutput.GpuBuffers(Memory(format, size))` scales MediaCodec's frames down on the GPU, for a
+  clip drawn smaller than its source: `memory`'s size is the size of the frames whichever decoder
+  takes the clip, a software decoder's in memory, in `format`, and MediaCodec's in GPU memory. A hardware bitmap is drawn with one bilinear sample and no mipmaps, so a
+  1080p frame drawn 270 pixels wide reads two of every four source pixels along each axis and skips
+  the rest: fine detail shimmers from frame to frame. With a size, each frame is drawn once more on
+  the GPU, by HWUI through a shader that averages one bilinear sample for every two source pixels a
+  target pixel covers along each axis, each between the two it reads (at most 8, which still reads
+  every pixel down to a sixteenth of the source's size), into a buffer of that size: `RGBA_8888`, or `RGBA_1010102` for a source
+  deeper than 8 bits. Nothing is read into memory. The frame is that buffer, which the picture
+  fills: its `width` and `height` are that size, its `hardwareBufferCrop` the whole buffer, and its
+  `sampleAspectRatio` the one that keeps the source's display aspect. It holds what MediaCodec's
+  buffer holds, an SDR frame's codes in its own primaries and a PQ or HLG frame's PQ or HLG codes
+  (averaged as codes, as the memory frames' scaler averages them), so whatever wraps and draws
+  MediaCodec's buffer draws this one the same way. The scaled buffers are a ring of the decoder's
+  own, as large as `ringSize`, with the same rule: the decoder keeps the latest, and a `frameAt`
+  that needs a new one while the caller holds them all fails with an `IllegalStateException`.
+  MediaCodec gets each of its own buffers back as soon as the next frame is taken. `resize` changes
+  the size, or with `null` goes back to MediaCodec's buffers, on the open decoder, and scales the
+  current frame again without decoding: the size can follow the place a clip is drawn in, read
+  from `decoder.info` after opening, with no second open. At `open` the size is one `Memory` takes (it needs a format, and is even for
+  the 4:2:0 layouts), since the software decoder may be the one to use it; `resize` on a decoder
+  that opened in hardware takes any size. A size that is not below the source's on
+  either axis would only copy the frame, so that frame stays MediaCodec's buffer at the source's
+  size, and the ring is freed whenever frames go back to MediaCodec's buffers. On a Galaxy S25 a 4K H.264 frame scaled to
+  960x540 or 480x270 takes as long as the unscaled one, about 4.6 ms with its decode; a 4K 10-bit
+  HEVC frame takes 5 to 6 ms where the unscaled one takes 3, and 12 to 21 ms decoded and scaled in
+  memory, which for 10 bits is a software decode. Those are one decoder with nothing else drawing.
+  The pass runs on HWUI's render thread, the one the app's windows are drawn on and every other
+  decoder's frames are scaled on, and the decoder's thread waits for it, so next to other drawing
+  it costs far more. On a Galaxy S25 at 120 Hz, four decoders each showing a 4K clip at 24 fps in a 270x151 tile
+  over a list that scrolls every frame: a `frameAt` took 2.5 ms at the median unscaled and 16 to
+  18 ms scaled (95th percentile 22 against 28 ms for H.264, 16 against 34 ms for 10-bit HEVC), and
+  the window's frames took 8.8 ms at the 95th percentile unscaled and 19.6 ms scaled for H.264 (24
+  and 27 ms for HEVC, whose 4K PQ buffers are costly to draw unscaled too). Under 1% of the
+  window's frames passed their deadline scaled, against 0.3% (H.264) and 5.2% (HEVC) unscaled.
+  `GpuFrameScaleScrollDeviceTest` measures it.
+
+  ```kotlin
+  // One open, whichever decoder takes the clip; its frames come at the size they are drawn at.
+  val decoder = VideoDecoder.open(source, VideoOutput.GpuBuffers(VideoOutput.Memory(FrameFormat.Rgba8)))
+  // A frame's size is the stored picture's, before its rotation: a clip turned 90 or 270 degrees
+  // takes the drawn size turned back.
+  val sideways = decoder.info.rotationDegrees.roundToInt() % 180 != 0
+  decoder.resize(if (sideways) FrameSize(drawn.height, drawn.width) else FrameSize(drawn.width, drawn.height))
+  ```
 
 ```kotlin
 VideoDecoder.open(MediaSource("clip.mp4")).use { decoder ->
@@ -533,6 +579,8 @@ run on `iosSimulatorArm64Test` and `macosArm64Test`. The Android Memory, GpuBuff
 are device tests (`./gradlew :library:codec:connectedAndroidDeviceTest`). The MediaCodec checks need
 a real device: the emulator's decoders reject FFmpeg's input, and there the GpuBuffers tests are
 skipped.
+`GpuFrameScaleCostDeviceTest` measures a 4K frame's cost unscaled, scaled on the GPU, and scaled in
+memory, over the same clips, with `gpuScaleCost=true`.
 `ParallelDecoderBudgetDeviceTest` measures several 4K software decoders at once on a phone, over a
 clip that `scripts/generate-budget-clip.sh` makes, since it is too large to commit; it takes about
 ten minutes, so it runs only with the `parallelBudget=true` instrumentation argument (see the test

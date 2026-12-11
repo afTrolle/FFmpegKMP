@@ -47,7 +47,7 @@ public class NativeVideoStream(
 
 /**
  * The native pull decoder (`ffmpegkmp_decoder.c`), or WebCodecs in a worker in the browser.
- * [start], [seek], [frameAt], [setSize], [setFormat], [reopen] and [close] must not overlap and, on Android, must run on the thread
+ * [start], [seek], [frameAt], [setSize], [setGpuSize], [setFormat], [reopen] and [close] must not overlap and, on Android, must run on the thread
  * that started it. [interrupt], [abort] and [timeLeftMicros] are safe from any thread. Only the
  * browser's calls suspend; the native ones block their thread.
  */
@@ -74,6 +74,17 @@ public interface NativeVideoDecoder : AutoCloseable {
      */
     public suspend fun setFormat(memoryFormat: NativeFrameFormat?, width: Int, height: Int): Unit =
         throw UnsupportedOperationException("This decoder does not change its format")
+
+    /**
+     * The size a [NativeVideoDecoderOutput.GPU_BUFFERS] decoder's hardware frames are handed out at from now on, 0 and
+     * 0 for the buffers MediaCodec renders, at the source's size: each frame is scaled down on the GPU into a buffer
+     * of a ring of the decoder's own, with the sample aspect ratio that keeps its display aspect, and the next
+     * [frameAt] scales the current frame again, without decoding. Allowed before [start]. Frames handed out before
+     * keep theirs, and frames in memory follow [setSize]. Throws [UnsupportedOperationException] where no frame lies
+     * in GPU memory.
+     */
+    public suspend fun setGpuSize(width: Int, height: Int): Unit =
+        throw UnsupportedOperationException("This decoder hands out no frames in GPU memory")
 
     /**
      * Closes the input and readies the decoder for [source], which the next [start] opens, as a decoder created for it
