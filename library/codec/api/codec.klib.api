@@ -237,16 +237,13 @@ sealed interface io.github.aftrolle.ffmpegkmp.codec/MediaOutput { // io.github.a
 
 sealed interface io.github.aftrolle.ffmpegkmp.codec/VideoOutput { // io.github.aftrolle.ffmpegkmp.codec/VideoOutput|null[0]
     final class GpuBuffers : io.github.aftrolle.ffmpegkmp.codec/VideoOutput { // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers|null[0]
-        constructor <init>(io.github.aftrolle.ffmpegkmp.codec/VideoOutput.Memory = ..., io.github.aftrolle.ffmpegkmp.codec/FrameSize? = ...) // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.<init>|<init>(io.github.aftrolle.ffmpegkmp.codec.VideoOutput.Memory;io.github.aftrolle.ffmpegkmp.codec.FrameSize?){}[0]
+        constructor <init>(io.github.aftrolle.ffmpegkmp.codec/VideoOutput.Memory = ...) // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.<init>|<init>(io.github.aftrolle.ffmpegkmp.codec.VideoOutput.Memory){}[0]
 
         final val memory // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.memory|{}memory[0]
             final fun <get-memory>(): io.github.aftrolle.ffmpegkmp.codec/VideoOutput.Memory // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.memory.<get-memory>|<get-memory>(){}[0]
-        final val size // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.size|{}size[0]
-            final fun <get-size>(): io.github.aftrolle.ffmpegkmp.codec/FrameSize? // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.size.<get-size>|<get-size>(){}[0]
 
         final fun component1(): io.github.aftrolle.ffmpegkmp.codec/VideoOutput.Memory // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.component1|component1(){}[0]
-        final fun component2(): io.github.aftrolle.ffmpegkmp.codec/FrameSize? // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.component2|component2(){}[0]
-        final fun copy(io.github.aftrolle.ffmpegkmp.codec/VideoOutput.Memory = ..., io.github.aftrolle.ffmpegkmp.codec/FrameSize? = ...): io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.copy|copy(io.github.aftrolle.ffmpegkmp.codec.VideoOutput.Memory;io.github.aftrolle.ffmpegkmp.codec.FrameSize?){}[0]
+        final fun copy(io.github.aftrolle.ffmpegkmp.codec/VideoOutput.Memory = ...): io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.copy|copy(io.github.aftrolle.ffmpegkmp.codec.VideoOutput.Memory){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.aftrolle.ffmpegkmp.codec/VideoOutput.GpuBuffers.toString|toString(){}[0]

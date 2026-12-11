@@ -15,7 +15,7 @@ import org.junit.Assume.assumeTrue
 
 /**
  * What a 4K clip's frames cost at the size they are drawn at, each way a decoder hands them out small: MediaCodec's
- * buffers as they are, those scaled on the GPU ([VideoOutput.GpuBuffers.size]), and frames in memory scaled by the
+ * buffers as they are, those scaled on the GPU ([VideoOutput.GpuBuffers] with a size), and frames in memory scaled by the
  * converter ([VideoOutput.Memory.size]), in RGBA8 and for the HDR clip in RGBA F16 too. It logs the time a
  * frame takes under [TAG], decoding included, over [FRAMES] frames walked forward after a warm-up. It measures rather than
  * checks, so it runs only when asked, after `scripts/generate-budget-clip.sh` has made its clips:
@@ -42,7 +42,7 @@ class GpuFrameScaleCostDeviceTest {
                 for (size in listOf(FrameSize(960, 540), FrameSize(480, 270))) {
                     val outputs = buildList {
                         add("MediaCodec's buffers, unscaled" to VideoOutput.GpuBuffers())
-                        add("GPU buffers scaled on the GPU" to VideoOutput.GpuBuffers(size = size))
+                        add("GPU buffers scaled on the GPU" to VideoOutput.GpuBuffers(VideoOutput.Memory(FrameFormat.Rgba8, size)))
                         add("memory RGBA8 scaled by the converter" to VideoOutput.Memory(FrameFormat.Rgba8, size))
                         if (name.startsWith("hevc")) add("memory RGBA F16 scaled by the converter" to VideoOutput.Memory(FrameFormat.RgbaF16, size))
                     }

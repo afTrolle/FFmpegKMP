@@ -42,16 +42,16 @@ internal class GpuBufferVideoDecoder(
 
     /** [latest] scaled to [scaledSize], while the frames are handed out at that size. */
     private var scaled: NativeGpuBuffer? = null
-    private var scaledSize = 0L
+    private var scaledSize: GpuSize? = null
     @Volatile
     private var scaler: GpuFrameScaler? = null
     private var colorTransfer = 0
     private var colorPrimaries = AVCOL_PRI_BT709
     private var deepColor = false
 
-    /** The size hardware frames are scaled to, width in the high half; 0 for MediaCodec's own buffers. */
+    /** The size hardware frames are scaled to; null for MediaCodec's own buffers. */
     @Volatile
-    private var gpuSize = 0L
+    private var gpuSize: GpuSize? = null
 
     @Volatile
     private var interrupted = false
@@ -73,9 +73,9 @@ internal class GpuBufferVideoDecoder(
         val frame = decoder.frameAt(positionNanos)
         if (frame.frame != null) return frame
         // A size that is not below the source's on either axis would only copy the frame: it stays MediaCodec's buffer.
-        val size = gpuSize.takeUnless { (it ushr 32).toInt() >= frame.width && it.toInt() >= frame.height } ?: 0L
+        val size = gpuSize?.takeUnless { it.width >= frame.width && it.height >= frame.height }
         val gpu = buffer(frame, size, deadline)
-        if (size == 0L) {
+        if (size == null) {
             return NativeDecodedFrame(
                 frame.serial, frame.ptsNanos, frame.durationNanos, frame.width, frame.height,
                 frame.sampleAspectRatioNumerator, frame.sampleAspectRatioDenominator, frame.rotationDegrees, frame.hardware,
@@ -83,14 +83,12 @@ internal class GpuBufferVideoDecoder(
                 gpu = gpu,
             )
         }
-        val width = (size ushr 32).toInt()
-        val height = size.toInt()
         val (numerator, denominator) = scaledSampleAspectRatio(
-            frame.sampleAspectRatioNumerator, frame.sampleAspectRatioDenominator, frame.width, frame.height, width, height,
+            frame.sampleAspectRatioNumerator, frame.sampleAspectRatioDenominator, frame.width, frame.height, size.width, size.height,
         )
         return NativeDecodedFrame(
-            frame.serial, frame.ptsNanos, frame.durationNanos, width, height, numerator, denominator, frame.rotationDegrees,
-            frame.hardware,
+            frame.serial, frame.ptsNanos, frame.durationNanos, size.width, size.height, numerator, denominator,
+            frame.rotationDegrees, frame.hardware,
             frame = null,
             gpu = gpu,
         )
@@ -101,7 +99,7 @@ internal class GpuBufferVideoDecoder(
 
     override suspend fun setGpuSize(width: Int, height: Int) {
         require((width == 0 && height == 0) || (width > 0 && height > 0)) { "A GPU frame's size is positive: ${width}x$height" }
-        gpuSize = (width.toLong() shl 32) or height.toLong()
+        gpuSize = if (width == 0) null else GpuSize(width, height)
     }
 
     override suspend fun setFormat(memoryFormat: NativeFrameFormat?, width: Int, height: Int) = decoder.setFormat(memoryFormat, width, height)
@@ -140,7 +138,7 @@ internal class GpuBufferVideoDecoder(
      * A new reference to the buffer that holds [frame]: the image stamped with its pts, the latest one again for the
      * same frame, or with a [size] that image scaled to it, drawn once for each frame and size.
      */
-    private fun buffer(frame: NativeDecodedFrame, size: Long, deadline: Long): NativeGpuBuffer = synchronized(lock) {
+    private fun buffer(frame: NativeDecodedFrame, size: GpuSize?, deadline: Long): NativeGpuBuffer = synchronized(lock) {
         if (latest == null || latestSerial != frame.serial) {
             // The caller's references keep the previous buffers; these no longer count against their rings.
             scaled?.release()
@@ -153,7 +151,7 @@ internal class GpuBufferVideoDecoder(
             latestSerial = frame.serial
         }
         val image = checkNotNull(latest)
-        if (size == 0L) {
+        if (size == null) {
             // Frames are no longer scaled: the ring goes, and the targets still handed out as they are released.
             scaled?.release()
             scaled = null
@@ -165,9 +163,12 @@ internal class GpuBufferVideoDecoder(
             scaled?.release()
             scaled = null
             val scaler = scaler ?: GpuFrameScaler(frameRing).also { scaler = it }
-            scaled = scaler.scale(image, (size ushr 32).toInt(), size.toInt(), deepColor, deadline) { interrupted || aborted }
+            scaled = scaler.scale(image, size.width, size.height, deepColor, deadline) { interrupted || aborted }
             scaledSize = size
         }
         checkNotNull(scaled).retain()
     }
 }
+
+/** The size a decoder's hardware frames are scaled to on the GPU. */
+private data class GpuSize(val width: Int, val height: Int)

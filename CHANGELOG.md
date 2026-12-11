@@ -10,7 +10,9 @@ may break the public API; every break is listed here with a migration note.
 
 ### Added
 
-- `VideoOutput.GpuBuffers(memory, size)` (codec, Android 14+): with a `size`, the GPU scales each of
+- `VideoOutput.GpuBuffers(memory)` (codec, Android 14+): `memory`'s size now sizes MediaCodec's GPU
+  frames as well as the software decoder's, so `GpuBuffers(Memory(format, size))` gives frames of one
+  size whichever decoder takes the clip. The GPU scales each of
   MediaCodec's frames down to it and the frame is that scaled buffer, so a clip drawn far below its
   source's size no longer aliases. A hardware bitmap draws with one bilinear sample and no mipmaps,
   which skips most of a picture drawn at a quarter of its size or less; the scaled frame is the
@@ -21,10 +23,18 @@ may break the public API; every break is listed here with a migration note.
   `ringSize`, and hold what MediaCodec's buffer holds: an SDR frame's codes in its own primaries, a PQ
   or HLG frame's codes, so they are wrapped and drawn the same way, by `FrameImage` too. The frame
   reports the scaled size, a crop that is the whole buffer, and the sample aspect ratio that keeps the
-  display aspect. `size` is null by default: MediaCodec's buffers as they are, with no copy, which a
-  size not below the source's on either axis gets too. Existing
-  source compiles as it is; JVM and Android code compiled against 0.6.4 that makes or copies a
-  `GpuBuffers` needs compiling again, since its constructor took one parameter.
+  display aspect. With no size, the default, frames are MediaCodec's buffers as they are, with no copy, which a
+  size not below the source's on either axis gets too. No signature changed, so code compiled against
+  0.6.4 runs as it is; a hardware decoder used to ignore `memory`'s size, so a caller that opened with
+  one and wants MediaCodec's buffers at the source's size opens without it. The pass runs on HWUI's
+  render thread, the one the app's windows are drawn on, and next to other drawing it costs far more
+  than alone. On a Galaxy S25 at 120 Hz, four decoders each showing a 4K clip at 24 fps in a 270x151 tile
+  over a list that scrolls every frame: a `frameAt` took 2.5 ms at the median unscaled and 16 to
+  18 ms scaled (95th percentile 22 against 28 ms for H.264, 16 against 34 ms for 10-bit HEVC), and
+  the window's frames took 8.8 ms at the 95th percentile unscaled and 19.6 ms scaled for H.264 (24
+  and 27 ms for HEVC, whose 4K PQ buffers are costly to draw unscaled too). Under 1% of the
+  window's frames passed their deadline scaled, against 0.3% (H.264) and 5.2% (HEVC) unscaled.
+  `GpuFrameScaleScrollDeviceTest` measures it.
 - `VideoFrame.toImageBitmap(reuse)` (ffplay): converts the frame into `reuse` where that is a bitmap
   an earlier call returned for a frame of the same size and format, and returns it; otherwise a new
   bitmap. `image = frame.toImageBitmap(image)` draws frame after frame in one bitmap instead of
@@ -57,7 +67,7 @@ may break the public API; every break is listed here with a migration note.
 ### Changed
 
 - `VideoDecoder.resize` on a `GpuBuffers` decoder that decodes in hardware now sets the size of its GPU
-  frames, as `GpuBuffers(size = ...)` does at open, where it used to leave them at the source's size;
+  frames, as `GpuBuffers(Memory(format, size))` does at open, where it used to leave them at the source's size;
   on one that decodes in software it scales the frames in memory as before. One call so sizes a clip's
   frames whichever decoder took it. A caller that relied on a hardware decoder's frames staying at the
   source's size after `resize` should not call it, or call `resize(null)`.

@@ -114,7 +114,7 @@ class VideoDecoderGpuBuffersDeviceTest {
         assumeGpuBuffers()
         val positions = listOf(0, 1, 30, 90, 149).map { it.seconds / 30 }
         val full = open("cfr-30-h264-128.mp4").use { decoder -> positions.map { decoder.frameAt(it).use { frame -> frame.readPixels() } } }
-        open("cfr-30-h264-128.mp4", output = VideoOutput.GpuBuffers(size = FrameSize(32, 32))).use { decoder ->
+        open("cfr-30-h264-128.mp4", output = VideoOutput.GpuBuffers(VideoOutput.Memory(FrameFormat.Rgba8, FrameSize(32, 32)))).use { decoder ->
             assertEquals(DecoderKind.HARDWARE, decoder.decoderKind, "MediaCodec decodes H.264 on every device")
             positions.forEachIndexed { index, position ->
                 decoder.frameAt(position).use { frame ->
@@ -132,7 +132,7 @@ class VideoDecoderGpuBuffersDeviceTest {
             assumeTrue("a hardware decoder takes the 320x192 HDR10 fixture", decoder.decoderKind == DecoderKind.HARDWARE)
             decoder.frameAt(0.5.seconds).use { it.readPixels() }
         }
-        open("hdr10-pq-large.mp4", output = VideoOutput.GpuBuffers(size = FrameSize(80, 48))).use { decoder ->
+        open("hdr10-pq-large.mp4", output = VideoOutput.GpuBuffers(VideoOutput.Memory(FrameFormat.Rgba8, FrameSize(80, 48)))).use { decoder ->
             assumeTrue("a hardware decoder takes the 320x192 HDR10 fixture", decoder.decoderKind == DecoderKind.HARDWARE)
             decoder.frameAt(0.5.seconds).use { frame ->
                 val buffer = assertNotNull(frame.hardwareBuffer)
@@ -147,7 +147,7 @@ class VideoDecoderGpuBuffersDeviceTest {
     @Test
     fun scaledFramesComeFromARingOfTheirOwnThatGivesMediaCodecItsBuffersBack() = runBlocking<Unit> {
         assumeGpuBuffers()
-        open("cfr-30-h264-128.mp4", output = VideoOutput.GpuBuffers(size = FrameSize(64, 64))).use { decoder ->
+        open("cfr-30-h264-128.mp4", output = VideoOutput.GpuBuffers(VideoOutput.Memory(FrameFormat.Rgba8, FrameSize(64, 64)))).use { decoder ->
             decoder.frameAt(1.seconds).use { first ->
                 decoder.frameAt(1.seconds + 10.milliseconds).use { again -> assertSame(first.hardwareBuffer, again.hardwareBuffer) }
             }
