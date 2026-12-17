@@ -354,6 +354,10 @@ internal class SurfaceVideoEncoder private constructor(
     companion object {
         /** Images lent at once: the one being drawn, the ones queued, and one spare while the encoder holds its own. */
         private const val MAX_IMAGES = 4
+
+        // HWUI makes a render target of a buffer only when it may also be sampled; a buffer without that bit
+        // (Exynos gralloc adds none of its own) crashes the render thread instead of failing the draw.
+        private const val DRAWN_INTO_USAGE = HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE
         private const val POLL_MICROSECONDS = 10_000L
         private const val JOIN_MILLISECONDS = 1000L
         private const val VARIABLE_FRAME_RATE = 30
@@ -418,7 +422,7 @@ internal class SurfaceVideoEncoder private constructor(
             val images = ImageWriter.Builder(surface)
                 .setMaxImages(MAX_IMAGES)
                 .setHardwareBufferFormat(if (hdr) HardwareBuffer.RGBA_1010102 else HardwareBuffer.RGBA_8888)
-                .setUsage(HardwareBuffer.USAGE_GPU_COLOR_OUTPUT)
+                .setUsage(DRAWN_INTO_USAGE)
                 .setDataSpace(
                     when (config.dynamicRange) {
                         NativeDynamicRange.SDR -> DataSpace.DATASPACE_SRGB
@@ -430,7 +434,7 @@ internal class SurfaceVideoEncoder private constructor(
             try {
                 images.dequeueInputImage().use { image ->
                     val buffer = checkNotNull(image.hardwareBuffer) { "The encoder's image has no HardwareBuffer" }
-                    check(buffer.usage and HardwareBuffer.USAGE_GPU_COLOR_OUTPUT != 0L) { "The encoder's buffers cannot be drawn into" }
+                    check(buffer.usage and DRAWN_INTO_USAGE == DRAWN_INTO_USAGE) { "The encoder's buffers cannot be drawn into" }
                     check(buffer.width == config.width && buffer.height == config.height) { "The encoder's buffers have another size" }
                     check(buffer.format == (if (hdr) HardwareBuffer.RGBA_1010102 else HardwareBuffer.RGBA_8888)) { "The encoder's buffers have another format" }
                     buffer.close()

@@ -99,6 +99,13 @@ may break the public API; every break is listed here with a migration note.
 
 ### Fixed
 
+- Android 14+: a zero-copy track on a Samsung Exynos phone crashed the app's render thread
+  (`SIGSEGV` in `SkiaPipeline::renderFrame`) at `ComposeFrameRenderer`'s first frame. The encoder's
+  input-surface buffers were asked for GPU colour output only. HWUI makes a render target of a buffer
+  only when it may also be sampled, and Exynos gralloc does not add that usage of its own, so HWUI
+  drew into a null surface. Reproduced on a Galaxy A54 (`c2.exynos.h264.encoder`,
+  `c2.exynos.hevc.encoder`). The buffers now ask for both usages, and a track whose buffers lack
+  either takes no input surface, so the renderer keeps the one-copy path instead of crashing.
 - Android: `FrameImage` drawing a PQ frame that lies in an RGBA buffer, as a frame scaled on the GPU
   does, came out in some thirty steps of light and up to ten 10-bit codes dark on a Galaxy S25, whose
   GPU worked PQ's curve out in half floats for such a buffer. The shader now keeps full floats.
