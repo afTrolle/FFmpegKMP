@@ -207,15 +207,22 @@ class SurfaceEncoderDeviceTest {
                     } else {
                         ComposeFrameRenderer<Int>(context, SIZE, SIZE, config.canvasFormat) { HdrNumbered(patches, it) }
                     }
-                    renderer.use { for (index in 0 until HDR_FRAMES) track.write(it.render(pts(index), index)) }
-                    if (!surface) {
-                        assertFalse(track.zeroCopy)
-                    } else if (!track.zeroCopy) {
-                        val reason = "No hardware encoder opened a $transfer input surface on ${Build.MODEL} (API ${Build.VERSION.SDK_INT}); " +
-                            "the track kept the memory path with ${track.encoderName}"
-                        println("Skipped: $reason")
-                        assumeTrue(reason, false)
+                    renderer.use {
+                        for (index in 0 until HDR_FRAMES) {
+                            val frame = it.render(pts(index), index)
+                            // Skipped before the first write: without the surface the encoder may reject the frame,
+                            // as the emulator's does, and the test is about the surface.
+                            if (surface && !track.zeroCopy) {
+                                frame.close()
+                                val reason = "No hardware encoder opened a $transfer input surface on ${Build.MODEL} " +
+                                    "(API ${Build.VERSION.SDK_INT}); the track kept the memory path with ${track.encoderName}"
+                                println("Skipped: $reason")
+                                assumeTrue(reason, false)
+                            }
+                            track.write(frame)
+                        }
                     }
+                    if (!surface) assertFalse(track.zeroCopy)
                     writer.finish()
                 }
                 VideoDecoder.open(MediaSource(output.toString()), VideoOutput.Memory(FrameFormat.RgbaF16), CodecPreference.SOFTWARE).use { decoder ->
